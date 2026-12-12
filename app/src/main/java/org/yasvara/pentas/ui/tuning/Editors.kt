@@ -680,30 +680,58 @@ fun SoundEditor(pkg: String?) {
     if (pkg == null || st.backend != DolbyBridge.Backend.XIAOMI) return
 
     var assignment by remember(pkg) { mutableStateOf(DolbyProfileClient.Assignment()) }
-    LaunchedEffect(pkg) {
-        assignment = withContext(Dispatchers.IO) { DolbyProfileClient.getProfile(ctx, pkg) }
+    var generation by remember(pkg) { mutableIntStateOf(0) }
+    var saving by remember(pkg) { mutableStateOf(false) }
+    androidx.lifecycle.compose.LifecycleResumeEffect(pkg) {
+        generation++
+        onPauseOrDispose { }
+    }
+    LaunchedEffect(pkg, generation) {
+        if (generation > 0 && !saving) {
+            assignment = withContext(Dispatchers.IO) { DolbyProfileClient.getProfile(ctx, pkg) }
+        }
+    }
+    fun selectProfile(selected: Int, forGames: Boolean) {
+        if (saving) return
+        saving = true
+        generation++
+        scope.launch {
+            try {
+                assignment = withContext(Dispatchers.IO) {
+                    DolbyProfileClient.setProfile(ctx, pkg, selected, forGames)
+                }
+            } finally {
+                saving = false
+            }
+        }
+    }
+
+    if (assignment.isGame) {
+        Section("Default for games")
+        Block {
+            Text("Applies to games recognized by Android unless you choose a profile below.",
+                style = label(11.sp), color = cs.onSurfaceVariant)
+            Segmented(listOf("Use default" to DolbyProfileClient.PROFILE_DEFAULT) +
+                profileOptions.take(2), assignment.gameProfile,
+                onSelect = { selectProfile(it, true) }, enabled = { !saving })
+            Segmented(profileOptions.drop(2), assignment.gameProfile,
+                onSelect = { selectProfile(it, true) }, enabled = { !saving })
+        }
     }
     Section("This game")
     Block {
-        Text(if (assignment.monitoringEnabled) "Switch profile when this game is in front."
-            else "Automatic switching is off in Dolby settings.",
-            style = label(11.sp),
+        val inherited = profileOptions.firstOrNull { it.second == assignment.gameProfile }?.first
+        Text(when {
+            !assignment.monitoringEnabled -> "Automatic switching is off in Dolby settings."
+            assignment.isGame && inherited != null -> "Follow default uses $inherited for this game."
+            else -> "Switch profile when this game is in front."
+        }, style = label(11.sp),
             color = if (assignment.monitoringEnabled) cs.onSurfaceVariant else cs.error)
         Segmented(listOf("Follow default" to DolbyProfileClient.PROFILE_DEFAULT) +
-            profileOptions.take(2), assignment.profile, onSelect = { selected ->
-                scope.launch {
-                    assignment = withContext(Dispatchers.IO) {
-                        DolbyProfileClient.setProfile(ctx, pkg, selected)
-                    }
-                }
-            })
-        Segmented(profileOptions.drop(2), assignment.profile, onSelect = { selected ->
-            scope.launch {
-                assignment = withContext(Dispatchers.IO) {
-                    DolbyProfileClient.setProfile(ctx, pkg, selected)
-                }
-            }
-        })
+            profileOptions.take(2), assignment.profile,
+            onSelect = { selectProfile(it, false) }, enabled = { !saving })
+        Segmented(profileOptions.drop(2), assignment.profile,
+            onSelect = { selectProfile(it, false) }, enabled = { !saving })
         if (!assignment.monitoringEnabled) {
             Text("Set up automatic profiles", Modifier.clickable { DolbyBridge.openSettings(ctx) },
                 style = label(12.sp, 650), color = cs.primary)

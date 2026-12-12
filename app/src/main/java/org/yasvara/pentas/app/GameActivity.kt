@@ -168,9 +168,9 @@ private fun Overview(
                     val assignment = DolbyProfileClient.getProfile(ctx, pkg)
                     when {
                         !assignment.monitoringEnabled -> "Auto-switch off"
-                        assignment.profile == DolbyProfileClient.PROFILE_DEFAULT -> "Follow default"
+                        assignment.effectiveProfile == DolbyProfileClient.PROFILE_DEFAULT -> "Follow default"
                         else -> DolbyProfileClient.optionsFor(backend)
-                            .firstOrNull { it.second == assignment.profile }?.first ?: "Custom"
+                            .firstOrNull { it.second == assignment.effectiveProfile }?.first ?: "Custom"
                     }
                 }
             }

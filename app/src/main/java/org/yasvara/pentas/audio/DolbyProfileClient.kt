@@ -27,18 +27,35 @@ object DolbyProfileClient {
     fun optionsFor(backend: DolbyBridge.Backend): List<Pair<String, Int>> =
         if (backend == DolbyBridge.Backend.LUNARIS) LUNARIS_OPTIONS else XIAOMI_OPTIONS
 
-    data class Assignment(val profile: Int = PROFILE_DEFAULT, val monitoringEnabled: Boolean = false)
+    data class Assignment(
+        val profile: Int = PROFILE_DEFAULT,
+        val monitoringEnabled: Boolean = false,
+        val gameProfile: Int = PROFILE_DEFAULT,
+        val isGame: Boolean = false,
+    ) {
+        val effectiveProfile: Int
+            get() = if (profile == PROFILE_DEFAULT && isGame) gameProfile else profile
+    }
 
     fun getProfile(context: Context, pkg: String): Assignment {
         if (DolbyBridge.backend(context) != DolbyBridge.Backend.XIAOMI) return Assignment()
         val reply = DolbyBridge.call(context, "get_app_profile", pkg) ?: return Assignment()
-        return Assignment(reply.getInt("profile", PROFILE_DEFAULT),
-            reply.getBoolean("app_profiles_enabled"))
+        return Assignment(
+            profile = reply.getInt("profile", PROFILE_DEFAULT),
+            monitoringEnabled = reply.getBoolean("app_profiles_enabled"),
+            gameProfile = reply.getInt("game_profile", PROFILE_DEFAULT),
+            isGame = reply.containsKey("game_profile") && reply.getBoolean("is_game"),
+        )
     }
 
-    fun setProfile(context: Context, pkg: String, profile: Int): Assignment {
+    fun setProfile(
+        context: Context,
+        pkg: String,
+        profile: Int,
+        forGames: Boolean = false,
+    ): Assignment {
         if (DolbyBridge.backend(context) != DolbyBridge.Backend.XIAOMI) return Assignment()
-        DolbyBridge.call(context, "set_app_profile", pkg,
+        DolbyBridge.call(context, if (forGames) "set_game_profile" else "set_app_profile", pkg,
             Bundle().apply { putInt("profile", profile) })
         return getProfile(context, pkg)
     }
