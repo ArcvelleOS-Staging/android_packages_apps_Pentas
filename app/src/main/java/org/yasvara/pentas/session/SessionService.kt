@@ -81,6 +81,7 @@ class SessionService : Hilt_SessionService() {
 
     override fun onCreate() {
         super.onCreate()
+        publish(null, SidebarMode.MODE_NONE)
         tiles.init()
         state.onGestureLock = sidebar::setGestureLock
         state.onStatsRecord = ::recordStats
@@ -174,6 +175,7 @@ class SessionService : Hilt_SessionService() {
         val pkg = session.currentPackage ?: return
         session.start(pkg, mode)
         step("sidebar mode change") { sidebar.modeChanged(mode) }
+        publish(pkg, mode)
     }
 
     private fun stop() {
@@ -217,6 +219,15 @@ class SessionService : Hilt_SessionService() {
 
     /** Read by Laras's Pentas tile: the live app and the last game played. */
     private fun publish(live: String?, mode: Int) = runCatching {
+        runCatching {
+            // A persisted session must not hide the sidebar after a reboot.
+            val gameBoot = if (live != null && mode == SidebarMode.MODE_GAME) {
+                Settings.Global.getInt(contentResolver, Settings.Global.BOOT_COUNT, -1)
+            } else {
+                -1
+            }
+            Settings.System.putInt(contentResolver, KEY_GAME_SESSION_BOOT, gameBoot)
+        }
         Settings.System.putString(contentResolver, KEY_SESSION_LIVE, live.orEmpty())
         if (live != null && mode == SidebarMode.MODE_GAME) Settings.System.putString(contentResolver, KEY_LAST_GAME, live)
     }
@@ -233,6 +244,7 @@ class SessionService : Hilt_SessionService() {
         const val SCHEME = "pentas"
         const val HOST = "session"
         const val KEY_SESSION_LIVE = "pentas_session_live"
+        private const val KEY_GAME_SESSION_BOOT = "pentas_game_session_boot"
         const val KEY_LAST_GAME = "pentas_last_game"
         /** Read by init: the game process that gets the extra scheduler library. */
         private const val PROP_SCHED_LIB = "persist.sys.pentas.sched_lib_extra"
