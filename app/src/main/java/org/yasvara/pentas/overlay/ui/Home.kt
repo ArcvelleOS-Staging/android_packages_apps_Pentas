@@ -5,8 +5,6 @@
 package org.yasvara.pentas.overlay.ui
 
 import android.content.Intent
-import android.os.UserHandle
-import android.provider.Settings
 import android.text.format.DateFormat
 import android.view.HapticFeedbackConstants
 import androidx.compose.animation.AnimatedVisibility
@@ -79,7 +77,7 @@ import kotlinx.coroutines.delay
 import kotlinx.coroutines.launch
 import org.yasvara.pentas.R
 import org.yasvara.pentas.app.GameActivity
-import org.yasvara.pentas.device.DeviceSupport
+import org.yasvara.pentas.device.rememberBypassCharging
 import org.yasvara.pentas.overlay.LocalOverlay
 import org.yasvara.pentas.overlay.Page
 import org.yasvara.pentas.overlay.TunerTab
@@ -87,7 +85,6 @@ import org.yasvara.pentas.overlay.tiles.TileAction
 import org.yasvara.pentas.overlay.tiles.FixedActionTile
 import org.yasvara.pentas.overlay.tiles.tilePainter
 import org.yasvara.pentas.session.SidebarMode
-import org.yasvara.pentas.thermal.ThermalProfiles
 import org.yasvara.pentas.ui.kit.Glyph
 import org.yasvara.pentas.ui.kit.Kit
 import org.yasvara.pentas.ui.kit.RoundButton
@@ -321,11 +318,9 @@ private fun Header(game: Boolean) {
     val ctx = LocalContext.current
     val view = LocalView.current
     val s by o.bus.snapshot.collectAsState()
-    val cr = ctx.contentResolver
-    val canBypass = DeviceSupport.bypassCharging
-    var bypass by remember {
-        mutableStateOf(canBypass && Settings.System.getIntForUser(cr, ThermalProfiles.KEY_BYPASS_CHARGING, 0, UserHandle.USER_CURRENT) == 1)
-    }
+    val control = rememberBypassCharging()
+    val canBypass = control != null
+    val bypass = control?.enabled == true
     Row(Modifier.fillMaxWidth().height(32.dp), verticalAlignment = Alignment.CenterVertically, horizontalArrangement = Arrangement.spacedBy(6.dp)) {
         Text(rememberClock(), style = num(13.sp, 560), color = cs.onSurface, modifier = Modifier.padding(start = 4.dp))
         Row(
@@ -338,10 +333,9 @@ private fun Header(game: Boolean) {
                         o.state.open(Page.BATTERY)
                     },
                     onClick = {
-                        if (!canBypass) o.state.open(Page.BATTERY) else {
+                        if (control == null) o.state.open(Page.BATTERY) else {
                             view.performHapticFeedback(if (bypass) HapticFeedbackConstants.TOGGLE_OFF else HapticFeedbackConstants.TOGGLE_ON)
-                            bypass = !bypass
-                            Settings.System.putIntForUser(cr, ThermalProfiles.KEY_BYPASS_CHARGING, if (bypass) 1 else 0, UserHandle.USER_CURRENT)
+                            control.setEnabled(!bypass)
                         }
                     },
                 ).semantics(mergeDescendants = true) {

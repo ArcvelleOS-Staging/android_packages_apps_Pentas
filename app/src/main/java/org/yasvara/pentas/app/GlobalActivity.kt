@@ -31,6 +31,7 @@ import dagger.hilt.components.SingletonComponent
 import org.yasvara.pentas.charging.ChargingProfileListActivity
 import org.yasvara.pentas.charging.ChargingProfileRepository
 import org.yasvara.pentas.device.DeviceSupport
+import org.yasvara.pentas.device.rememberBypassCharging
 import org.yasvara.pentas.thermal.PerfTuner
 import org.yasvara.pentas.thermal.ThermalProfiles
 import org.yasvara.pentas.thermal.custom.CustomProfileListActivity
@@ -71,7 +72,7 @@ private fun Global(finish: () -> Unit) {
     var clocks by remember { mutableStateOf(perf.loadGlobalProfile()) }
     var thermal by remember { mutableIntStateOf(Settings.System.getIntForUser(cr, ThermalProfiles.KEY_THERMAL_PROFILE, 0, UserHandle.USER_CURRENT)) }
     var curve by remember { mutableStateOf(charging.getGlobalProfileId()) }
-    var bypass by remember { mutableStateOf(Settings.System.getIntForUser(cr, ThermalProfiles.KEY_BYPASS_CHARGING, 0, UserHandle.USER_CURRENT) == 1) }
+    val bypass = rememberBypassCharging()
     Screen("Global", onBack = finish) {
         Section("Clocks")
         ClockEditor(perf, clocks, warningKey = "global") { clocks = it; perf.saveGlobalProfile(it) }
@@ -109,15 +110,15 @@ private fun Global(finish: () -> Unit) {
                 NavRow(Sym.Add, "Charging curves", null, ids.size, ids.size + 1) { ChargingProfileListActivity.start(ctx) }
             }
         }
-        if (DeviceSupport.bypassCharging) {
+        if (bypass != null) {
+            if (!daemon) Section("Charging")
             var showBypassCaution by remember { mutableStateOf(false) }
             Block {
-                SwitchRow("Bypass charging", bypass, { enable ->
-                    if (enable && !bypass) {
+                SwitchRow("Bypass charging", bypass.enabled, { enable ->
+                    if (enable && !bypass.enabled && DeviceSupport.bypassCharging) {
                         showBypassCaution = true
                     } else {
-                        bypass = false
-                        Settings.System.putIntForUser(cr, ThermalProfiles.KEY_BYPASS_CHARGING, 0, UserHandle.USER_CURRENT)
+                        bypass.setEnabled(enable)
                     }
                 })
             }
@@ -126,8 +127,7 @@ private fun Global(finish: () -> Unit) {
                 message = "Bypass charging routes power directly from the charger to the system board without charging the battery.\n\nEnsure a stable, high-wattage power supply (PD/QC 30W+ recommended). If disconnected or if power drops under peak load, the device may power off instantly.",
                 confirmLabel = "Enable at own risk",
                 onConfirm = {
-                    bypass = true
-                    Settings.System.putIntForUser(cr, ThermalProfiles.KEY_BYPASS_CHARGING, 1, UserHandle.USER_CURRENT)
+                    bypass.setEnabled(true)
                     showBypassCaution = false
                 },
                 onDismiss = { showBypassCaution = false },
