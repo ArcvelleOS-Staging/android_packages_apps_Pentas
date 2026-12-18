@@ -11,6 +11,7 @@ import androidx.compose.foundation.clickable
 import androidx.compose.foundation.interaction.MutableInteractionSource
 import androidx.compose.foundation.interaction.collectIsPressedAsState
 import androidx.compose.foundation.layout.Arrangement
+import androidx.compose.foundation.layout.Box
 import androidx.compose.foundation.layout.Column
 import androidx.compose.foundation.layout.ColumnScope
 import androidx.compose.foundation.layout.Row
@@ -22,8 +23,10 @@ import androidx.compose.foundation.layout.height
 import androidx.compose.foundation.layout.heightIn
 import androidx.compose.foundation.layout.navigationBarsPadding
 import androidx.compose.foundation.layout.padding
+import androidx.compose.foundation.layout.size
 import androidx.compose.foundation.layout.statusBarsPadding
 import androidx.compose.foundation.rememberScrollState
+import androidx.compose.foundation.shape.RoundedCornerShape
 import androidx.compose.foundation.verticalScroll
 import androidx.compose.material3.Icon
 import androidx.compose.material3.MaterialTheme
@@ -33,10 +36,13 @@ import androidx.compose.runtime.getValue
 import androidx.compose.runtime.remember
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
+import androidx.compose.ui.draw.clip
 import androidx.compose.ui.graphics.vector.ImageVector
 import androidx.compose.ui.graphics.graphicsLayer
 import androidx.compose.ui.platform.LocalView
 import androidx.compose.ui.semantics.Role
+import androidx.compose.ui.semantics.heading
+import androidx.compose.ui.semantics.semantics
 import androidx.compose.ui.unit.dp
 import androidx.compose.ui.unit.sp
 import org.yasvara.pentas.R
@@ -77,13 +83,13 @@ fun Screen(
     ) {
         Row(Modifier.fillMaxWidth().height(48.dp), verticalAlignment = Alignment.CenterVertically,
             horizontalArrangement = Arrangement.spacedBy(8.dp)) {
-            if (onBack != null) RoundButton(R.drawable.sym_arrow_back, "Back", onBack, size = 40.dp)
+            if (onBack != null) RoundButton(R.drawable.sym_arrow_back, "Back", onBack, size = 48.dp)
             else Text("PENTAS", style = label(13.sp, 700), color = cs.primary,
                 modifier = Modifier.padding(start = 4.dp))
             Spacer(Modifier.weight(1f))
             actions()
         }
-        Text(title, style = label(34.sp, 560), color = cs.onSurface, modifier = Modifier.padding(start = 4.dp, bottom = 8.dp))
+        Text(title, style = label(34.sp, 560), color = cs.onSurface, modifier = Modifier.padding(start = 4.dp, bottom = 8.dp).semantics { heading() })
         content()
         Spacer(Modifier.height(24.dp))
     }
@@ -97,7 +103,12 @@ fun NavRow(icon: ImageVector, title: String, value: String?, index: Int, count: 
     ListItem(
         title = title, subtitle = value, shape = Kit.connected(index, count, 24.dp, 6.dp),
         modifier = Modifier.heightIn(min = 64.dp),
-        leading = { Icon(icon, null, tint = cs.primary) },
+        leading = {
+            Box(
+                Modifier.size(40.dp).clip(RoundedCornerShape(14.dp)).background(cs.secondaryContainer),
+                contentAlignment = Alignment.Center,
+            ) { Icon(icon, null, Modifier.size(22.dp), tint = cs.onSecondaryContainer) }
+        },
         trailing = { Icon(org.yasvara.pentas.ui.kit.Sym.KeyboardArrowRight, null, tint = cs.onSurfaceVariant) },
         onClick = {
             view.performHapticFeedback(HapticFeedbackConstants.SEGMENT_TICK)
