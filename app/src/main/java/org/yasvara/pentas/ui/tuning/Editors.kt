@@ -11,7 +11,11 @@ import androidx.compose.foundation.Canvas
 import androidx.compose.foundation.background
 import androidx.compose.foundation.border
 import androidx.compose.foundation.clickable
+import androidx.compose.foundation.selection.toggleable
 import androidx.compose.foundation.layout.Arrangement
+import androidx.compose.foundation.layout.ExperimentalLayoutApi
+import androidx.compose.foundation.layout.FlowRow
+import androidx.compose.foundation.layout.heightIn
 import androidx.compose.foundation.layout.Box
 import androidx.compose.foundation.layout.Column
 import androidx.compose.foundation.layout.PaddingValues
@@ -50,6 +54,7 @@ import androidx.compose.ui.geometry.Offset
 import androidx.compose.ui.input.pointer.pointerInteropFilter
 import androidx.compose.ui.platform.LocalContext
 import androidx.compose.ui.platform.LocalView
+import androidx.compose.ui.semantics.Role
 import androidx.compose.ui.unit.dp
 import androidx.compose.ui.unit.sp
 import kotlinx.coroutines.Dispatchers
@@ -214,17 +219,12 @@ fun GameClocks(pkg: String) {
     var pendingScope by remember(pkg) { mutableIntStateOf(scope) }
     var confirmScope by remember(pkg) { mutableStateOf(false) }
     var tuningAvailable by remember(perf) { mutableStateOf(false) }
-    if (tuningAvailable) Block(padding = 10.dp) {
+    if (tuningAvailable) {
         Segmented(
             listOf("This game" to PerfTuner.ClockScope.PER_APP, "Global" to PerfTuner.ClockScope.GLOBAL),
-            selected = scope, onSelect = {
-                if (scope != it) {
-                    pendingScope = it
-                    confirmScope = true
-                } else {
-                    scope = it
-                    perf.setClockScope(pkg, it)
-                }
+            selected = scope, height = 48.dp, onSelect = {
+                pendingScope = it
+                confirmScope = true
             },
         )
     }
@@ -265,14 +265,15 @@ fun ClockEditor(
     val cs = MaterialTheme.colorScheme
     val context = LocalContext.current
     val perfPrefs = remember(context) { context.getSharedPreferences("perf_tuner_ui", Context.MODE_PRIVATE) }
-    val scopeKey = warningKey.toString()
-    var tuningEnabled by remember(scopeKey, profile) {
-        mutableStateOf(!profile.isDefault && perfPrefs.getBoolean("manual_tuning_$scopeKey", false))
+    val modeKey = "manual_tuning_$warningKey"
+    // Saved limits remain effective even if an older UI never stored a switch value.
+    var tuningEnabled by remember(modeKey, editable) {
+        mutableStateOf(!profile.isDefault || (editable && perfPrefs.getBoolean(modeKey, false)))
     }
-    var showEnableCautionDialog by remember { mutableStateOf(false) }
-    var draftProfile by remember(profile) { mutableStateOf(profile) }
-    var showClockConfirmation by remember { mutableStateOf(false) }
-    var clockWarningAcknowledged by remember(warningKey) { mutableStateOf(false) }
+    var showEnableCautionDialog by remember(modeKey, editable) { mutableStateOf(false) }
+    var draftProfile by remember(modeKey, editable, profile) { mutableStateOf(profile) }
+    var showClockConfirmation by remember(modeKey, editable) { mutableStateOf(false) }
+    var clockWarningAcknowledged by remember(modeKey, editable) { mutableStateOf(false) }
     var live by remember { mutableStateOf(emptyMap<Int, Long>()) }
     var gpuCap by remember { mutableLongStateOf(0L) }
     var cpuRanges by remember(perf) { mutableStateOf(emptyList<PerfTuner.CpuCluster>()) }
@@ -290,6 +291,17 @@ fun ClockEditor(
             showEnableCautionDialog = false
         }
         onAvailabilityChanged(tuningAvailable)
+    }
+
+    fun resetClocks() {
+        // Reset always clears this scope, even on first use after reopening a profile.
+        tuningEnabled = false
+        showEnableCautionDialog = false
+        showClockConfirmation = false
+        clockWarningAcknowledged = false
+        perfPrefs.edit().remove(modeKey).apply()
+        draftProfile = PerfTuner.PerfProfile()
+        onCommit(draftProfile)
     }
 
     fun applyClockChange(updated: PerfTuner.PerfProfile) {
@@ -327,40 +339,58 @@ fun ClockEditor(
         }
     }
     if (tuningAvailable && editable) {
-        Block(padding = 10.dp) {
-            SwitchRow(
-                "Manual clock tuning",
-                tuningEnabled,
-                onChange = { enable ->
-                    if (enable) {
-                        showEnableCautionDialog = true
-                    } else {
-                        tuningEnabled = false
-                        perfPrefs.edit().putBoolean("manual_tuning_$scopeKey", false).apply()
-                        applyClockChange(PerfTuner.PerfProfile())
-                    }
-                },
-                tag = { if (tuningEnabled) Tag("Active", warn = true) else Tag("Default (Safe)") },
-            )
+        val view = LocalView.current
+        val shape = RoundedCornerShape(Kit.Card)
+        Row(
+            Modifier.fillMaxWidth().clip(shape)
+                .background(if (tuningEnabled) cs.primaryContainer else cs.surfaceContainerHigh)
+                .toggleable(tuningEnabled, role = Role.Switch) { enable ->
+                    view.performHapticFeedback(if (enable) android.view.HapticFeedbackConstants.TOGGLE_ON
+                        else android.view.HapticFeedbackConstants.TOGGLE_OFF)
+                    if (enable) showEnableCautionDialog = true else resetClocks()
+                }
+                .padding(16.dp),
+            horizontalArrangement = Arrangement.spacedBy(12.dp),
+            verticalAlignment = Alignment.CenterVertically,
+        ) {
+            val ink = if (tuningEnabled) cs.onPrimaryContainer else cs.onSurface
+            Icon(Sym.Speed, null, Modifier.size(24.dp), tint = ink)
+            Column(Modifier.weight(1f), verticalArrangement = Arrangement.spacedBy(4.dp)) {
+                Text("Manual clock tuning", style = label(15.sp, 650), color = ink)
+                Text(
+                    if (tuningEnabled) "Custom limits can increase heat and battery use."
+                    else "The system manages clock speeds.",
+                    style = label(12.sp, 400), lineHeight = 16.sp, color = ink.copy(alpha = 0.84f),
+                )
+            }
+            Toggle(tuningEnabled, null)
         }
-        Text(
-            if (tuningEnabled) {
-                "Caution: Manual tuning active. If you encounter thermal throttling, battery drain, or stutters, toggle off to revert to stock defaults."
-            } else {
-                "Hardware frequencies are managed automatically by the kernel. Enable above to configure manual clock boundaries at your own risk."
-            },
-            Modifier.padding(horizontal = 10.dp, vertical = 4.dp),
-            style = label(11.sp),
-            color = if (tuningEnabled) cs.error else cs.onSurfaceVariant,
-        )
+    } else if (!editable && capabilitiesReady) {
+        Block(color = cs.secondaryContainer, padding = 14.dp) {
+            Text("Following global limits", style = label(15.sp, 650), color = cs.onSecondaryContainer)
+            Text("Choose This game to set separate limits.", style = label(12.sp), color = cs.onSecondaryContainer)
+        }
     }
-    if (cpuRanges.isNotEmpty()) Block(padding = 10.dp) {
+    if (showEnableCautionDialog && tuningAvailable && editable) ClockWarningCard(
+        title = "Enable manual tuning?",
+        message = "Changing CPU and GPU limits can cause overheating, faster battery drain, crashes or restarts. Turn tuning off to restore the defaults.",
+        confirmLabel = "Enable tuning",
+        onConfirm = {
+            tuningEnabled = true
+            perfPrefs.edit().putBoolean(modeKey, true).apply()
+            clockWarningAcknowledged = true
+            showEnableCautionDialog = false
+        },
+        onDismiss = { showEnableCautionDialog = false },
+    )
+    if (cpuRanges.isNotEmpty()) Block(padding = 14.dp) {
+        ClockHeading("CPU", Sym.Memory)
         cpuRanges.forEach { c ->
             val t = draftProfile.clusters[c.policyIndex] ?: PerfTuner.ClusterTuning()
-            val accessGranted = if (capabilitiesReady) (writableCpu[c.policyIndex] == true && tuningEnabled) else null
+            val writable = writableCpu[c.policyIndex] == true
             ClockRange(
                 c.name, c.availableKhz, t.minKhz ?: c.hwMinKhz, t.maxKhz ?: c.hwMaxKhz, live[c.policyIndex] ?: 0L,
-                editable && tuningEnabled && writableCpu[c.policyIndex] == true, accessGranted,
+                editable && tuningEnabled && writable, writable, tuningEnabled,
                 format = { "%.2f".format(it / 1e6) }, unit = "GHz",
             ) { lo, hi ->
                 val tuned = t.copy(minKhz = lo.takeIf { it != c.hwMinKhz }, maxKhz = hi.takeIf { it != c.hwMaxKhz })
@@ -369,14 +399,14 @@ fun ClockEditor(
         }
     }
     val gpu = gpuInfo
-    if (hasGpuRange) Block(padding = 10.dp) {
+    if (hasGpuRange) Block(padding = 14.dp) {
+        ClockHeading("GPU", Sym.AspectRatio)
         val detectedGpu = requireNotNull(gpu)
-        val gpuAccess = if (capabilitiesReady) (writableGpu && tuningEnabled) else null
         ClockRange(
-            "GPU", detectedGpu.availableHz, draftProfile.gpuMinHz ?: detectedGpu.hwMinHz,
+            "Graphics", detectedGpu.availableHz, draftProfile.gpuMinHz ?: detectedGpu.hwMinHz,
             draftProfile.gpuMaxHz ?: detectedGpu.hwMaxHz, gpuCap,
             editable && capabilitiesReady && writableGpu && tuningEnabled,
-            gpuAccess,
+            writableGpu, tuningEnabled,
             format = { "${it / 1_000_000}" }, unit = "MHz",
         ) { lo, hi ->
             applyClockChange(draftProfile.copy(
@@ -404,30 +434,22 @@ fun ClockEditor(
         style = label(11.sp),
         color = cs.onSurfaceVariant,
     )
-    if (editable && tuningAvailable && (!draftProfile.isDefault || tuningEnabled)) Text(
-        "Reset to stock and disable",
-        Modifier.fillMaxWidth().clip(RoundedCornerShape(12.dp)).clickable {
-            tuningEnabled = false
-            perfPrefs.edit().putBoolean("manual_tuning_$scopeKey", false).apply()
-            applyClockChange(PerfTuner.PerfProfile())
-        }.padding(8.dp),
-        style = label(12.sp, 600), color = cs.error,
-    )
-    if (showEnableCautionDialog && tuningAvailable) ClockWarningCard(
-        title = "Caution: Performance Tuning",
-        message = "Manual CPU and GPU clock control is intended for advanced users only.\n\nAltering frequency limits beyond stock configurations can cause thermal throttling, rapid battery drain, app crashes, or unexpected reboots.\n\nProceed at your own risk. You can disable this toggle at any time to immediately restore stock hardware scaling.",
-        confirmLabel = "Enable at own risk",
-        onConfirm = {
-            tuningEnabled = true
-            perfPrefs.edit().putBoolean("manual_tuning_$scopeKey", true).apply()
-            clockWarningAcknowledged = true
-            showEnableCautionDialog = false
-        },
-        onDismiss = {
-            showEnableCautionDialog = false
-        },
-    )
-    if (showClockConfirmation && tuningAvailable) ClockWarningCard(
+    if (editable && tuningAvailable && tuningEnabled) {
+        Button(
+            onClick = ::resetClocks,
+            modifier = Modifier.fillMaxWidth().heightIn(min = 52.dp),
+            colors = ButtonDefaults.buttonColors(
+                containerColor = cs.error.copy(alpha = 0.12f), contentColor = cs.error,
+            ),
+            shape = RoundedCornerShape(Kit.Card),
+            contentPadding = PaddingValues(horizontal = 16.dp, vertical = 12.dp),
+        ) {
+            Glyph(R.drawable.sym_restart_alt, tint = cs.error, size = 20.dp)
+            Spacer(Modifier.width(8.dp))
+            Text("Reset to stock and disable", style = label(14.sp, 600))
+        }
+    }
+    if (showClockConfirmation && tuningAvailable && editable) ClockWarningCard(
         title = "Apply clock limits?",
         message = "Custom frequency limits can increase temperature and power draw or reduce stability. Default clocks are recommended for optimal efficiency.",
         confirmLabel = "Apply limits",
@@ -515,7 +537,17 @@ internal fun ClockWarningCard(
     }
 }
 
-/** One clock domain: floor and ceiling over [table]; a tag shows a lower live ceiling. */
+@Composable
+private fun ClockHeading(title: String, icon: androidx.compose.ui.graphics.vector.ImageVector) {
+    val cs = MaterialTheme.colorScheme
+    Row(verticalAlignment = Alignment.CenterVertically, horizontalArrangement = Arrangement.spacedBy(8.dp)) {
+        Icon(icon, null, Modifier.size(18.dp), tint = cs.primary)
+        Text(title, style = label(13.sp, 650), color = cs.primary)
+    }
+}
+
+/** Keep the selected limits separate from a temporary hardware ceiling. */
+@OptIn(ExperimentalLayoutApi::class)
 @Composable
 private fun ClockRange(
     name: String,
@@ -524,25 +556,38 @@ private fun ClockRange(
     max: Long,
     liveCap: Long,
     editable: Boolean,
-    accessGranted: Boolean?,
+    writable: Boolean,
+    manual: Boolean,
     format: (Long) -> String,
     unit: String,
     onCommit: (Long, Long) -> Unit,
 ) {
     if (table.size < 2) return
-    if (accessGranted != true) {
-        SettingRow(name,
-            value = liveCap.takeIf { it > 0L }?.let { "${format(it)} $unit" } ?: "Automatic",
-            tag = { Tag(if (accessGranted == null) "Checking" else "Unavailable") })
-        return
-    }
+    val cs = MaterialTheme.colorScheme
     val initialRange = remember(name, min, max, table) { clockRangeIndices(table, min, max) }
     var lo by remember(name, min, max, table) { mutableIntStateOf(initialRange.first) }
     var hi by remember(name, min, max, table) { mutableIntStateOf(initialRange.second) }
     val ceiling = liveCap.takeIf { it in 1 until table[hi] }
-    val accessTag: (@Composable () -> Unit)? = ceiling?.let { value -> { Tag(format(value), warn = true) } }
-    SettingRow(name, value = "${format(table[lo])} – ${format(table[hi])} $unit",
-        tag = accessTag)
+    val limits = when {
+        !writable -> "Read only"
+        manual -> "${format(table[lo])} – ${format(table[hi])} $unit"
+        liveCap > 0 -> "${format(liveCap)} $unit"
+        else -> "Automatic"
+    }
+    FlowRow(
+        Modifier.fillMaxWidth().padding(top = 6.dp, bottom = if (editable) 0.dp else 6.dp),
+        horizontalArrangement = Arrangement.SpaceBetween,
+    ) {
+        Text(name, Modifier.padding(end = 8.dp), style = label(14.sp, 600), color = cs.onSurface)
+        Text(limits, style = num(13.sp, 550), color = cs.onSurfaceVariant)
+    }
+    // Keep live updates from moving a slider while the user is dragging it.
+    if (manual || !writable) {
+        val cap = if (liveCap > 0) "${format(liveCap)} $unit" else "—"
+        Text("System limit  $cap", style = num(11.5.sp, 500),
+            color = if (ceiling != null && writable) cs.tertiary else cs.onSurfaceVariant)
+    }
+    if (!editable) return
     RangeSlider(
         lo, hi, table.size,
         onChange = { a, b -> if (editable) { lo = a; hi = b } },

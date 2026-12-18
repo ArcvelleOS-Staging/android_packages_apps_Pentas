@@ -60,6 +60,7 @@ import androidx.compose.ui.draw.scale
 import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.graphics.Shape
 import androidx.compose.ui.input.pointer.pointerInput
+import androidx.compose.ui.platform.LocalLayoutDirection
 import androidx.compose.ui.platform.LocalView
 import androidx.compose.ui.res.painterResource
 import androidx.compose.ui.semantics.Role
@@ -77,6 +78,7 @@ import androidx.compose.ui.text.font.FontVariation
 import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.text.style.TextOverflow
 import androidx.compose.ui.unit.Dp
+import androidx.compose.ui.unit.LayoutDirection
 import androidx.compose.ui.unit.TextUnit
 import androidx.compose.ui.unit.dp
 import androidx.compose.ui.unit.sp
@@ -474,6 +476,9 @@ fun RangeSlider(
     val hi by rememberUpdatedState(high)
     val currentRange by rememberUpdatedState(low to high)
     val last = (count - 1).coerceAtLeast(1)
+    val rtl = LocalLayoutDirection.current == LayoutDirection.Rtl
+    val touchHeight = height.coerceAtLeast(48.dp)
+    var dragStart by remember { mutableStateOf(low to high) }
     var dragLow by remember { mutableStateOf(false) }
     var drag by remember { mutableFloatStateOf(Float.NaN) }
     var lastTickTime by remember { mutableLongStateOf(0L) }
@@ -494,21 +499,25 @@ fun RangeSlider(
         return if (lo == hi) i < lo else abs(i - lo) < abs(i - hi)
     }
     BoxWithConstraints(
-        modifier.fillMaxWidth().height(height)
-            .pointerInput(count, enabled) {
+        modifier.fillMaxWidth().height(touchHeight)
+            .pointerInput(count, enabled, rtl) {
                 if (!enabled) return@pointerInput
                 detectTapGestures { o ->
-                    val f = o.x / size.width
+                    val f = if (rtl) 1f - o.x / size.width else o.x / size.width
                     dragLow = pickLow(f)
                     val (a, b) = updateFromGesture(index(f))
                     commit(a, b)
                     view.performHapticFeedback(HapticFeedbackConstants.GESTURE_END)
                 }
             }
-            .pointerInput(count, enabled) {
+            .pointerInput(count, enabled, rtl) {
                 if (!enabled) return@pointerInput
                 detectHorizontalDragGestures(
-                    onDragStart = { o -> drag = o.x / size.width; dragLow = pickLow(drag) },
+                    onDragStart = { o ->
+                        dragStart = currentRange
+                        drag = if (rtl) 1f - o.x / size.width else o.x / size.width
+                        dragLow = pickLow(drag)
+                    },
                     onDragEnd = {
                         if (!drag.isNaN()) {
                             val (a, b) = move(index(drag))
@@ -517,12 +526,16 @@ fun RangeSlider(
                         }
                         drag = Float.NaN
                     },
-                    onDragCancel = { drag = Float.NaN },
+                    onDragCancel = {
+                        if (!drag.isNaN()) change(dragStart.first, dragStart.second)
+                        drag = Float.NaN
+                    },
                 ) { c, d ->
-                    drag = (drag + d / size.width).coerceIn(0f, 1f)
+                    drag = (drag + (if (rtl) -d else d) / size.width).coerceIn(0f, 1f)
                     updateFromGesture(index(drag)); c.consume()
                 }
-            },
+            }
+            .padding(vertical = (touchHeight - height) / 2),
     ) {
         val w = maxWidth - 3.dp
         val track = height * 2 / 3
