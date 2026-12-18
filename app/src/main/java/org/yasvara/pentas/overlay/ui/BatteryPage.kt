@@ -36,6 +36,7 @@ import androidx.compose.ui.platform.LocalContext
 import org.yasvara.pentas.device.DeviceProfile
 import org.yasvara.pentas.device.DeviceProfiles
 import org.yasvara.pentas.device.DeviceSupport
+import org.yasvara.pentas.device.rememberDeviceBypass
 import org.yasvara.pentas.thermal.KernelNodeIO
 import org.yasvara.pentas.thermal.ThermalNodes
 import org.yasvara.pentas.ui.kit.Block
@@ -101,6 +102,7 @@ private fun readPack(profile: DeviceProfile): Pack {
 
 @Composable
 fun BatteryPage() {
+    val deviceBypass = if (DeviceSupport.bypassCharging) null else rememberDeviceBypass()
     val cs = MaterialTheme.colorScheme
     val context = LocalContext.current
     var pack by remember { mutableStateOf<Pack?>(null) }
@@ -136,6 +138,9 @@ fun BatteryPage() {
         Block(padding = 10.dp) {
             PowerFlow(flow)
             p.adapter?.let { SettingRow("Adapter", value = it) }
+        }
+        if (deviceBypass != null) Block(padding = 10.dp) {
+            SettingRow("Bypass charging", value = if (deviceBypass.enabled) "On" else "Off")
         }
         if (DeviceSupport.bypassCharging && p.bypassMode != ThermalNodes.BYPASS_MODE_OFF) Block(padding = 10.dp) {
             SettingRow("Bypass", value = when (p.bypassMode) { ThermalNodes.BYPASS_MODE_FORCE -> "Always"; else -> "Auto" })

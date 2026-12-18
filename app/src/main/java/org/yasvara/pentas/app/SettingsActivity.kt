@@ -9,7 +9,6 @@ import org.yasvara.pentas.ui.kit.Sym
 import android.content.Context
 import android.content.Intent
 import android.os.Bundle
-import android.os.UserHandle
 import android.provider.Settings
 import android.view.HapticFeedbackConstants
 import androidx.activity.ComponentActivity
@@ -97,7 +96,9 @@ import org.yasvara.pentas.charging.ChargingProfileListActivity
 import org.yasvara.pentas.data.AppSettings
 import org.yasvara.pentas.data.SystemSettings
 import org.yasvara.pentas.data.fpsstats.FpsStatsRepository
+import org.yasvara.pentas.device.BypassCharging
 import org.yasvara.pentas.device.DeviceSupport
+import org.yasvara.pentas.device.rememberBypassCharging
 import org.yasvara.pentas.settings.fpsstats.FpsStatsActivity
 import org.yasvara.pentas.thermal.ThermalProfiles
 import org.yasvara.pentas.thermal.custom.CustomProfileListActivity
@@ -218,8 +219,12 @@ internal fun PentasSettingsScreen(onBack: () -> Unit, showBack: Boolean = true) 
                     if (DeviceSupport.thermalDaemon) CustomProfileListActivity.start(context)
                     else context.startActivity(Intent(context, GlobalActivity::class.java))
                 }
-                if (DeviceSupport.thermalDaemon) {
-                    ChargingCard(Modifier.weight(1f), revision) { ChargingProfileListActivity.start(context) }
+                val bypass = rememberBypassCharging()
+                if (DeviceSupport.thermalDaemon || bypass != null) {
+                    ChargingCard(Modifier.weight(1f), bypass) {
+                        if (DeviceSupport.thermalDaemon) ChargingProfileListActivity.start(context)
+                        else context.startActivity(Intent(context, GlobalActivity::class.java))
+                    }
                 }
             }
         }
@@ -504,19 +509,13 @@ private fun ThermalCard(name: String?, modifier: Modifier, onClick: () -> Unit) 
 @Composable
 private fun ChargingCard(
     modifier: Modifier,
-    refreshKey: Int,
+    control: BypassCharging?,
     onClick: () -> Unit,
 ) {
     val cs = MaterialTheme.colorScheme
-    val context = LocalContext.current
-    val resolver = context.contentResolver
-    val supportsBypass = DeviceSupport.bypassCharging
+    val supportsBypass = control != null
     val view = LocalView.current
-    var bypass by remember(supportsBypass, refreshKey) {
-        mutableStateOf(supportsBypass && Settings.System.getIntForUser(
-            resolver, ThermalProfiles.KEY_BYPASS_CHARGING, 0, UserHandle.USER_CURRENT
-        ) == 1)
-    }
+    val bypass = control?.enabled == true
     val chargingStatus = when {
         !supportsBypass -> "Custom profiles"
         bypass -> "Bypass on"
@@ -548,16 +547,12 @@ private fun ChargingCard(
                         androidx.compose.ui.geometry.Size(w * 0.11f, h * 0.56f),
                         androidx.compose.ui.geometry.CornerRadius(4.dp.toPx()))
                 }
-                if (supportsBypass) Switch(
+                if (control != null) Switch(
                     checked = bypass,
                     modifier = Modifier.semantics { contentDescription = "Bypass charging" },
                     onCheckedChange = {
                         view.performHapticFeedback(if (it) HapticFeedbackConstants.TOGGLE_ON else HapticFeedbackConstants.TOGGLE_OFF)
-                        bypass = it
-                        Settings.System.putIntForUser(
-                            resolver, ThermalProfiles.KEY_BYPASS_CHARGING,
-                            if (it) 1 else 0, UserHandle.USER_CURRENT,
-                        )
+                        control.setEnabled(it)
                     },
                 )
             }
