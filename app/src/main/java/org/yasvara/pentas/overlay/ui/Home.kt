@@ -30,6 +30,7 @@ import androidx.compose.foundation.layout.fillMaxHeight
 import androidx.compose.foundation.layout.fillMaxSize
 import androidx.compose.foundation.layout.fillMaxWidth
 import androidx.compose.foundation.layout.height
+import androidx.compose.foundation.layout.heightIn
 import androidx.compose.foundation.layout.padding
 import androidx.compose.foundation.layout.size
 import androidx.compose.foundation.layout.width
@@ -321,12 +322,17 @@ private fun Header(game: Boolean) {
     val control = rememberBypassCharging()
     val canBypass = control != null
     val bypass = control?.enabled == true
-    Row(Modifier.fillMaxWidth().height(32.dp), verticalAlignment = Alignment.CenterVertically, horizontalArrangement = Arrangement.spacedBy(6.dp)) {
+    Row(
+        Modifier.fillMaxWidth(),
+        verticalAlignment = Alignment.CenterVertically,
+        horizontalArrangement = Arrangement.spacedBy(6.dp),
+    ) {
         Text(rememberClock(), style = num(13.sp, 560), color = cs.onSurface, modifier = Modifier.padding(start = 4.dp))
         Row(
-            Modifier.height(24.dp).clip(CircleShape).background(if (bypass) cs.primaryContainer else cs.surfaceContainerHigh)
+            Modifier.weight(1f).heightIn(min = 48.dp).clip(RoundedCornerShape(16.dp))
+                .background(if (bypass) cs.primaryContainer else cs.surfaceContainerHigh)
                 .combinedClickable(
-                    role = Role.Button,
+                    role = if (canBypass) Role.Switch else Role.Button,
                     onLongClickLabel = "Battery details",
                     onLongClick = {
                         view.performHapticFeedback(HapticFeedbackConstants.CONTEXT_CLICK)
@@ -341,26 +347,32 @@ private fun Header(game: Boolean) {
                 ).semantics(mergeDescendants = true) {
                     contentDescription = if (canBypass) "Bypass charging" else "Battery details"
                     if (canBypass) stateDescription = if (bypass) "On" else "Off"
-                }.padding(horizontal = 8.dp),
-            verticalAlignment = Alignment.CenterVertically, horizontalArrangement = Arrangement.spacedBy(5.dp),
+                }.padding(horizontal = 8.dp, vertical = 6.dp),
+            verticalAlignment = Alignment.CenterVertically,
+            horizontalArrangement = Arrangement.Center,
         ) {
-            BatteryGlyph(s.batteryCapacity, s.batteryCharging)
-            Text("${s.batteryCapacity}%", style = num(11.5.sp, 600), color = if (bypass) cs.onPrimaryContainer else cs.onSurface)
-            val w = if (bypass) "Bypass" else (if (s.batteryCharging) "+" else "−") + "%.1f W".format(s.batteryPowerW)
-            Text(
-                w + " · %.0f°".format(s.batteryTempC),
-                style = label(10.5.sp),
-                color = when { s.batteryTempC >= 42f -> cs.error; bypass -> cs.onPrimaryContainer; else -> cs.onSurfaceVariant },
-            )
+            val ink = if (bypass) cs.onPrimaryContainer else cs.onSurface
+            Column(horizontalAlignment = Alignment.CenterHorizontally) {
+                Row(verticalAlignment = Alignment.CenterVertically, horizontalArrangement = Arrangement.spacedBy(5.dp)) {
+                    BatteryGlyph(s.batteryCapacity, s.batteryCharging)
+                    Text("${s.batteryCapacity}%", style = num(12.sp), color = ink)
+                }
+                val power = if (bypass) "Bypass" else
+                    (if (s.batteryCharging) "+" else "−") + "%.1f W".format(s.batteryPowerW)
+                Text(
+                    power + " · %.0f°".format(s.batteryTempC),
+                    style = label(11.sp),
+                    color = if (s.batteryTempC >= 42f) cs.error else ink.copy(alpha = 0.85f),
+                )
+            }
         }
-        Spacer(Modifier.weight(1f))
-        if (!game) RoundButton(R.drawable.sym_tune, "Tuner", { o.state.tuner(o.state.tunerTab.value) })
-        RoundButton(R.drawable.sym_edit, "Edit", { o.state.open(Page.EDIT) })
+        if (!game) RoundButton(R.drawable.sym_tune, "Tuner", { o.state.tuner(o.state.tunerTab.value) }, size = 40.dp)
+        RoundButton(R.drawable.sym_edit, "Edit", { o.state.open(Page.EDIT) }, size = 40.dp)
         RoundButton(R.drawable.sym_settings, "Settings", {
             ctx.startActivity(Intent(ctx, GameActivity::class.java)
                 .putExtra(GameActivity.EXTRA_PACKAGE, o.pkg)
                 .addFlags(Intent.FLAG_ACTIVITY_NEW_TASK))
-        })
+        }, size = 40.dp)
     }
 }
 

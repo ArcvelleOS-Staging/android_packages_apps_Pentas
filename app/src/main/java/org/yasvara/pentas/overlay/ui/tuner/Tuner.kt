@@ -13,6 +13,7 @@ import androidx.compose.foundation.rememberScrollState
 import androidx.compose.foundation.verticalScroll
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.getValue
+import androidx.compose.runtime.key
 import androidx.compose.runtime.setValue
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.unit.dp
@@ -43,10 +44,11 @@ fun Tuner(mode: Int) {
         PageHeader(if (soundPage) "Sound" else "Tuner", onBack = { o.state.home() }, back = R.drawable.sym_arrow_back)
         if (!soundPage) Segmented(
             tabs.map { (if (it == TunerTab.GRAPHICS && !game) "Display" else it.label) to it },
-            selected = tab, onSelect = { o.state.tuner(it) },
+            selected = tab, onSelect = { o.state.tuner(it) }, height = 44.dp,
         )
+        val scroll = key(pkg, tab) { rememberScrollState() }
         Column(
-            Modifier.fillMaxWidth().verticalScroll(rememberScrollState()),
+            Modifier.fillMaxWidth().verticalScroll(scroll),
             verticalArrangement = Arrangement.spacedBy(Kit.Gap),
         ) {
             when (tab) {

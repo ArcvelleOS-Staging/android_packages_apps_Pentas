@@ -155,7 +155,8 @@ private fun Overview(
             when {
                 !writable -> "Managed by ROM"
                 perf.clockScope(pkg) == PerfTuner.ClockScope.GLOBAL -> "Global clocks"
-                else -> "Own clocks"
+                perf.loadProfile(pkg)?.isDefault == false -> "Custom limits"
+                else -> "Automatic"
             }
         }
     }

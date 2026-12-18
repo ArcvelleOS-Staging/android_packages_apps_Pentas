@@ -196,7 +196,7 @@ object DeviceProfiles {
                         ?: 0L
 
                     val name = affected.takeIf { it.isNotEmpty() }?.let {
-                        "CPU ${it.minOrNull()}–${it.maxOrNull()}"
+                        if (it.size == 1) "CPU ${it.first()}" else "CPU ${it.minOrNull()}–${it.maxOrNull()}"
                     } ?: "CPU cluster ${policyIndex + 1}"
 
                     CpuClusterSpec(
