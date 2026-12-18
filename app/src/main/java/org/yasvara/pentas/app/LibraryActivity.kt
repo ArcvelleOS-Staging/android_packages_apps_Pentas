@@ -17,10 +17,10 @@ import androidx.compose.foundation.background
 import androidx.compose.foundation.clickable
 import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Box
+import androidx.compose.foundation.layout.BoxWithConstraints
 import androidx.compose.foundation.layout.Column
 import androidx.compose.foundation.layout.Row
 import androidx.compose.foundation.layout.Spacer
-import androidx.compose.foundation.layout.aspectRatio
 import androidx.compose.foundation.layout.fillMaxSize
 import androidx.compose.foundation.layout.fillMaxWidth
 import androidx.compose.foundation.layout.height
@@ -39,6 +39,7 @@ import androidx.compose.material3.Text
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.LaunchedEffect
 import androidx.compose.runtime.getValue
+import androidx.compose.runtime.key
 import androidx.compose.runtime.mutableIntStateOf
 import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.produceState
@@ -127,26 +128,38 @@ internal fun Library(cachedGames: List<String>, onLoaded: (List<String>) -> Unit
     }
     val live = remember(rev) { Settings.System.getString(ctx.contentResolver, SessionService.KEY_SESSION_LIVE).orEmpty() }
     val ordered = if (live in games) listOf(live) + games.filterNot { it == live } else games
+    val searchVisible = games.size >= 5 || query.isNotEmpty()
+    val labels = remember(ctx, games, rev) { mutableMapOf<String, String>() }
     val shown = if (query.isBlank()) ordered else ordered.filter { pkg ->
-        runCatching { ctx.packageManager.getApplicationLabel(ctx.packageManager.getApplicationInfo(pkg, 0)).toString() }
-            .getOrDefault(pkg).contains(query, ignoreCase = true)
+        labels.getOrPut(pkg) {
+            runCatching { ctx.packageManager.getApplicationLabel(ctx.packageManager.getApplicationInfo(pkg, 0)).toString() }
+                .getOrDefault(pkg)
+        }.contains(query.trim(), ignoreCase = true)
     }
     Screen("Games", onBack = null, bottomBar = true, actions = {
-        RoundButton(R.drawable.sym_tune, "Global clocks", { ctx.startActivity(Intent(ctx, GlobalActivity::class.java)) }, size = 40.dp)
+        RoundButton(R.drawable.sym_tune, "Global settings", { ctx.startActivity(Intent(ctx, GlobalActivity::class.java)) }, size = 48.dp)
+        if (games.isNotEmpty()) {
+            RoundButton(R.drawable.sym_add, "Add a game", { adding = true }, size = 48.dp, active = true)
+        }
     }) {
-        Text("Manage each game's profile, controls and sound.", style = label(14.sp), color = cs.onSurfaceVariant,
-            modifier = Modifier.padding(start = 4.dp, bottom = 8.dp))
-        if (games.size >= 5) Row(
-            Modifier.fillMaxWidth().height(48.dp).clip(CircleShape).background(cs.surfaceContainerHigh)
-                .padding(horizontal = 16.dp),
+        if (searchVisible) Row(
+            Modifier.fillMaxWidth().heightIn(min = 56.dp).clip(CircleShape).background(cs.surfaceContainerHigh)
+                .padding(start = 16.dp, end = 4.dp),
             verticalAlignment = Alignment.CenterVertically, horizontalArrangement = Arrangement.spacedBy(10.dp),
         ) {
             Glyph(R.drawable.sym_search, cs.onSurfaceVariant, 20.dp)
-            Box(Modifier.weight(1f)) {
-                if (query.isEmpty()) Text("Find a game", style = label(15.sp), color = cs.onSurfaceVariant)
-                BasicTextField(query, { query = it }, Modifier.fillMaxWidth().semantics { contentDescription = "Find a game" },
-                    singleLine = true, textStyle = label(15.sp).copy(color = cs.onSurface), cursorBrush = SolidColor(cs.primary))
-            }
+            BasicTextField(
+                query, { query = it },
+                Modifier.weight(1f).heightIn(min = 52.dp).semantics { contentDescription = "Find a game" },
+                singleLine = true, textStyle = label(15.sp).copy(color = cs.onSurface), cursorBrush = SolidColor(cs.primary),
+                decorationBox = { field ->
+                    Box(Modifier.fillMaxWidth(), contentAlignment = Alignment.CenterStart) {
+                        if (query.isEmpty()) Text("Find a game", style = label(15.sp), color = cs.onSurfaceVariant)
+                        field()
+                    }
+                },
+            )
+            if (query.isNotEmpty()) RoundButton(R.drawable.sym_close, "Clear search", { query = "" }, size = 48.dp)
         }
         if (games.isEmpty()) Column(
             Modifier.fillMaxWidth().clip(RoundedCornerShape(24.dp)).background(cs.surfaceContainer).padding(22.dp),
@@ -158,30 +171,38 @@ internal fun Library(cachedGames: List<String>, onLoaded: (List<String>) -> Unit
                 style = label(13.sp), color = cs.onSurfaceVariant)
         }
         if (query.isBlank()) shown.firstOrNull()?.let { pkg ->
-            Text("READY TO PLAY", style = label(11.sp, 650), color = cs.primary,
-                modifier = Modifier.padding(start = 4.dp, top = 4.dp))
-            GameCard(pkg, pkg == live, deps, Modifier.fillMaxWidth(), featured = true)
+            Text(if (pkg == live) "Playing now" else "Ready to play", style = label(14.sp, 650), color = cs.primary,
+                modifier = Modifier.padding(start = 4.dp, top = 6.dp))
+            key(pkg) { GameCard(pkg, pkg == live, deps, Modifier.fillMaxWidth(), featured = true) }
         }
-        Row(Modifier.fillMaxWidth().padding(top = 12.dp, bottom = 4.dp),
-            verticalAlignment = Alignment.CenterVertically) {
-            Text("Your library", style = label(21.sp, 600), color = cs.onSurface,
-                modifier = Modifier.weight(1f))
-            Text(if (query.isBlank()) "${games.size} games" else "${shown.size} results",
-                style = label(12.sp), color = cs.onSurfaceVariant)
-        }
-        if (query.isNotBlank() && shown.isEmpty()) Text("No games match your search.",
-            style = label(13.sp), color = cs.onSurfaceVariant, modifier = Modifier.padding(8.dp))
-        shown.drop(if (query.isBlank() && shown.isNotEmpty()) 1 else 0).chunked(2).forEach { pair ->
-            Row(horizontalArrangement = Arrangement.spacedBy(8.dp)) {
-                pair.forEach { pkg -> GameCard(pkg, pkg == live, deps, Modifier.weight(1f)) }
-                if (pair.size == 1) Spacer(Modifier.weight(1f))
+        val others = if (query.isBlank()) shown.drop(1) else shown
+        if (others.isNotEmpty()) {
+            Row(Modifier.fillMaxWidth().padding(top = 10.dp, bottom = 4.dp),
+                verticalAlignment = Alignment.CenterVertically) {
+                Text(if (query.isBlank()) "More games" else "Search results",
+                    style = label(20.sp, 600), color = cs.onSurface, modifier = Modifier.weight(1f))
+                Text(others.size.toString(), style = label(14.sp, 650), color = cs.onSecondaryContainer,
+                    modifier = Modifier.clip(CircleShape).background(cs.secondaryContainer)
+                        .padding(horizontal = 12.dp, vertical = 4.dp))
             }
+            BoxWithConstraints(Modifier.fillMaxWidth()) {
+                val columns = (maxWidth / (144.dp * LocalDensity.current.fontScale.coerceAtLeast(1f))).toInt().coerceIn(1, 4)
+                Column(verticalArrangement = Arrangement.spacedBy(10.dp)) {
+                    others.chunked(columns).forEach { group ->
+                        Row(Modifier.fillMaxWidth(), horizontalArrangement = Arrangement.spacedBy(10.dp)) {
+                            group.forEach { pkg -> key(pkg) { GameCard(pkg, pkg == live, deps, Modifier.weight(1f)) } }
+                            repeat(columns - group.size) { Spacer(Modifier.weight(1f)) }
+                        }
+                    }
+                }
+            }
+        } else if (query.isNotBlank()) {
+            Text("No games match your search.", style = label(14.sp), color = cs.onSurfaceVariant, modifier = Modifier.padding(8.dp))
         }
-        Row(
+        if (games.isEmpty()) Row(
             Modifier.fillMaxWidth().heightIn(min = 56.dp).pressable { adding = true }
-                .clip(CircleShape).background(cs.primaryContainer)
-                .padding(horizontal = 20.dp),
-            verticalAlignment = Alignment.CenterVertically, horizontalArrangement = Arrangement.spacedBy(10.dp),
+                .clip(CircleShape).background(cs.primaryContainer).padding(horizontal = 20.dp),
+            verticalAlignment = Alignment.CenterVertically, horizontalArrangement = Arrangement.spacedBy(10.dp, Alignment.CenterHorizontally),
         ) {
             Glyph(R.drawable.sym_add, cs.onPrimaryContainer, 22.dp)
             Text("Add a game", style = label(15.sp, 600), color = cs.onPrimaryContainer)
@@ -205,29 +226,40 @@ private fun GameCard(pkg: String, live: Boolean, deps: LibraryDeps, modifier: Mo
                 ?.localPath?.let { withContext(Dispatchers.IO) { deps.bitmaps().get(it) } }
         }
     }
-    Box(
-        modifier.aspectRatio((if (featured) 1.8f else 1.25f) / if (fontScale > 1.3f) fontScale else 1f)
-            .pressable { GameActivity.start(ctx, pkg) }
-            .clip(RoundedCornerShape(28.dp)).background(cs.surfaceContainer),
-    ) {
-        banner?.let { Image(it.asImageBitmap(), null, Modifier.fillMaxSize(), contentScale = ContentScale.Crop) }
-        Box(Modifier.fillMaxSize().background(Brush.verticalGradient(0.4f to Color.Transparent, 1f to cs.surfaceContainer)))
-        Column(Modifier.align(Alignment.BottomStart).padding(if (featured) 20.dp else 12.dp),
-            verticalArrangement = Arrangement.spacedBy(6.dp)) {
-            icon?.let { Image(it, null, Modifier.size(if (featured) 44.dp else 36.dp).clip(RoundedCornerShape(10.dp))) }
-            Text(label, style = label(if (featured) 22.sp else 14.sp, 600), color = cs.onSurface,
-                maxLines = 1, overflow = TextOverflow.Ellipsis)
-            if (featured) Text("Open game settings and launch", style = label(11.sp), color = cs.onSurfaceVariant)
+    BoxWithConstraints(modifier.fillMaxWidth()) {
+        // Keep the text clear of the launch button, even on narrow screens.
+        val minHeight = (if (featured) 192.dp else 128.dp) * fontScale.coerceAtLeast(1f)
+        val cardHeight = if (featured) (maxWidth / 1.85f).coerceAtMost(280.dp) else maxWidth / 1.25f
+        Box(
+            Modifier.fillMaxWidth().height(cardHeight.coerceAtLeast(minHeight))
+                .clip(RoundedCornerShape(28.dp))
+                .pressable { GameActivity.start(ctx, pkg) }
+                .background(cs.surfaceContainer),
+        ) {
+            banner?.let { Image(it.asImageBitmap(), null, Modifier.fillMaxSize(), contentScale = ContentScale.Crop) }
+            Box(Modifier.fillMaxSize().background(Brush.verticalGradient(
+                0f to if (banner == null) cs.secondaryContainer else Color.Transparent,
+                0.70f to cs.surfaceContainer.copy(alpha = 0.90f),
+                1f to cs.surfaceContainer,
+            )))
+            Column(Modifier.align(Alignment.BottomStart).padding(if (featured) 20.dp else 12.dp),
+                verticalArrangement = Arrangement.spacedBy(6.dp)) {
+                icon?.let { Image(it, null, Modifier.size(if (featured) 44.dp else 36.dp).clip(RoundedCornerShape(10.dp))) }
+                Text(label, style = label(if (featured) 22.sp else 14.sp, 600), color = cs.onSurface,
+                    maxLines = 1, overflow = TextOverflow.Ellipsis)
+                if (featured) Text("Game settings", style = label(13.sp), color = cs.onSurfaceVariant)
+            }
+            val launch = remember(pkg, featured, pm) { if (featured) pm.getLaunchIntentForPackage(pkg) else null }
+            if (launch != null) RoundButton(R.drawable.sym_play_arrow, "Launch $label", {
+                view.performHapticFeedback(HapticFeedbackConstants.CONFIRM)
+                ctx.startActivity(launch)
+            }, Modifier.align(Alignment.TopEnd).padding(12.dp), size = 48.dp, active = true)
+            if (live && !featured) Text(
+                "Playing", Modifier.align(Alignment.TopStart).padding(10.dp).clip(CircleShape).background(cs.primary)
+                    .padding(horizontal = 10.dp, vertical = 3.dp),
+                style = label(11.sp, 600), color = cs.onPrimary,
+            )
         }
-        if (featured) RoundButton(R.drawable.sym_play_arrow, "Launch $label", {
-            view.performHapticFeedback(HapticFeedbackConstants.CONFIRM)
-            pm.getLaunchIntentForPackage(pkg)?.let(ctx::startActivity)
-        }, Modifier.align(Alignment.TopEnd).padding(10.dp), size = 40.dp)
-        if (live) Text(
-            "Playing", Modifier.align(Alignment.TopStart).padding(10.dp).clip(CircleShape).background(cs.primary)
-                .padding(horizontal = 10.dp, vertical = 3.dp),
-            style = label(11.sp, 600), color = cs.onPrimary,
-        )
     }
 }
 

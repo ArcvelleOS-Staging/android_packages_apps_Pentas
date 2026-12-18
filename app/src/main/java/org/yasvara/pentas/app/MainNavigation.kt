@@ -265,8 +265,6 @@ private fun SessionsTab(cachedSessions: List<SessionListItem>, onLoaded: (List<S
     }
     val recent = sessions.sortedByDescending { it.startTimeMs }
     Screen("Sessions", onBack = null, bottomBar = true) {
-        Text("Your recorded play sessions", style = label(14.sp), color = cs.onSurfaceVariant,
-            modifier = Modifier.padding(start = 4.dp, bottom = 10.dp))
         if (recent.isEmpty()) {
             Column(
                 Modifier.fillMaxWidth().clip(RoundedCornerShape(24.dp)).background(cs.surfaceContainer)
@@ -284,19 +282,20 @@ private fun SessionsTab(cachedSessions: List<SessionListItem>, onLoaded: (List<S
                     .clip(RoundedCornerShape(28.dp)).background(cs.primaryContainer).padding(20.dp),
                 verticalArrangement = Arrangement.spacedBy(6.dp),
             ) {
-                Text("LAST SESSION", style = label(11.sp, 650), color = cs.onPrimaryContainer)
+                Text("Latest session", style = label(14.sp, 650), color = cs.onPrimaryContainer)
                 Text(duration(last.durationSec), style = num(35.sp, 620), color = cs.onPrimaryContainer)
-                Text("${last.appName}  ·  ${"%.0f".format(last.fpsAvg)} fps average",
-                    style = label(13.sp), color = cs.onPrimaryContainer)
+                Text(last.appName, style = label(17.sp, 600), color = cs.onPrimaryContainer)
+                Text("${"%.0f".format(last.fpsAvg)} fps average",
+                    style = num(14.sp, 600), color = cs.onPrimaryContainer)
                 Text(date(last.startTimeMs), style = label(11.sp),
                     color = cs.onPrimaryContainer.copy(alpha = 0.75f))
             }
             Text("Past 7 days", style = label(20.sp, 600), color = cs.onSurface,
                 modifier = Modifier.padding(start = 4.dp, top = 12.dp))
             WeekActivity(recent)
-            Text("Recent sessions", style = label(20.sp, 600), color = cs.onSurface,
+            if (recent.size > 1) Text("Earlier sessions", style = label(20.sp, 600), color = cs.onSurface,
                 modifier = Modifier.padding(start = 4.dp, top = 12.dp))
-            recent.take(4).forEach { session ->
+            recent.drop(1).take(3).forEach { session ->
                 Row(
                     Modifier.fillMaxWidth().pressable { openSession(ctx, session) }
                         .clip(RoundedCornerShape(20.dp)).background(cs.surfaceContainer).padding(16.dp),
@@ -310,7 +309,8 @@ private fun SessionsTab(cachedSessions: List<SessionListItem>, onLoaded: (List<S
                         Text("${date(session.startTimeMs)}  ·  ${duration(session.durationSec)}",
                             style = label(11.sp), color = cs.onSurfaceVariant)
                     }
-                    Text("%.0f fps".format(session.fpsAvg), style = label(13.sp, 600), color = cs.primary)
+                    Text("%.0f fps".format(session.fpsAvg), style = num(13.sp, 600), color = cs.onSecondaryContainer,
+                        modifier = Modifier.clip(RoundedCornerShape(14.dp)).background(cs.secondaryContainer).padding(horizontal = 10.dp, vertical = 6.dp))
                 }
             }
             if (recent.size > 4) Text("View all ${recent.size} sessions",

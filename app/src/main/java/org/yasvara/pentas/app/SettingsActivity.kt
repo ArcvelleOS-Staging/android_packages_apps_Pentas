@@ -4,6 +4,7 @@
  */
 package org.yasvara.pentas.app
 
+import androidx.compose.ui.platform.LocalDensity
 import org.yasvara.pentas.ui.kit.Sym
 
 import android.content.Context
@@ -175,7 +176,7 @@ internal fun PentasSettingsScreen(onBack: () -> Unit, showBack: Boolean = true) 
         modifier = Modifier.fillMaxSize().background(MaterialTheme.colorScheme.background),
         contentPadding = androidx.compose.foundation.layout.PaddingValues(
             top = top + 8.dp, bottom = (if (showBack) bottom else 0.dp) + 32.dp,
-            start = 12.dp, end = 12.dp,
+            start = 16.dp, end = 16.dp,
         ),
         verticalArrangement = Arrangement.spacedBy(0.dp),
     ) {
@@ -214,16 +215,27 @@ internal fun PentasSettingsScreen(onBack: () -> Unit, showBack: Boolean = true) 
         item {
             SessionsCard(overview) { context.startActivity(Intent(context, FpsStatsActivity::class.java)) }
             Spacer(Modifier.height(8.dp))
-            Row(horizontalArrangement = Arrangement.spacedBy(8.dp)) {
-                ThermalCard(overview?.thermal, Modifier.weight(1f)) {
-                    if (DeviceSupport.thermalDaemon) CustomProfileListActivity.start(context)
-                    else context.startActivity(Intent(context, GlobalActivity::class.java))
-                }
-                val bypass = rememberBypassCharging()
-                if (DeviceSupport.thermalDaemon || bypass != null) {
-                    ChargingCard(Modifier.weight(1f), bypass) {
-                        if (DeviceSupport.thermalDaemon) ChargingProfileListActivity.start(context)
-                        else context.startActivity(Intent(context, GlobalActivity::class.java))
+            val bypass = rememberBypassCharging()
+            val showCharging = DeviceSupport.thermalDaemon || bypass != null
+            val openThermal: () -> Unit = {
+                if (DeviceSupport.thermalDaemon) CustomProfileListActivity.start(context)
+                else context.startActivity(Intent(context, GlobalActivity::class.java))
+            }
+            val openCharging: () -> Unit = {
+                if (DeviceSupport.thermalDaemon) ChargingProfileListActivity.start(context)
+                else context.startActivity(Intent(context, GlobalActivity::class.java))
+            }
+            BoxWithConstraints(Modifier.fillMaxWidth()) {
+                val narrow = maxWidth < 336.dp * LocalDensity.current.fontScale.coerceAtLeast(1f)
+                if (narrow || !showCharging) {
+                    Column(verticalArrangement = Arrangement.spacedBy(8.dp)) {
+                        ThermalCard(overview?.thermal, Modifier.fillMaxWidth(), openThermal)
+                        if (showCharging) ChargingCard(Modifier.fillMaxWidth(), bypass, openCharging)
+                    }
+                } else {
+                    Row(horizontalArrangement = Arrangement.spacedBy(8.dp)) {
+                        ThermalCard(overview?.thermal, Modifier.weight(1f), openThermal)
+                        ChargingCard(Modifier.weight(1f), bypass, openCharging)
                     }
                 }
             }
@@ -391,7 +403,7 @@ private fun BentoCard(
 
 @Composable
 private fun CardLabel(text: String) =
-    Text(text, fontSize = 12.sp, letterSpacing = 0.3.sp,
+    Text(text, fontSize = 13.sp, fontWeight = FontWeight.Medium, letterSpacing = 0.2.sp,
         color = MaterialTheme.colorScheme.onSurfaceVariant)
 
 @Composable
@@ -525,13 +537,14 @@ private fun ChargingCard(
         Column(Modifier.fillMaxWidth().heightIn(min = 148.dp)) {
             CardLabel(if (supportsBypass) "Charging" else "Charging curves")
             Spacer(Modifier.height(6.dp))
-            Text(chargingStatus, fontSize = 17.sp, color = cs.onSurface)
+            Text(chargingStatus, fontSize = 17.sp, fontWeight = FontWeight.Medium,
+                color = if (bypass) cs.primary else cs.onSurface)
             Spacer(Modifier.weight(1f))
-            Row(verticalAlignment = Alignment.CenterVertically) {
+            Column(Modifier.fillMaxWidth(), horizontalAlignment = Alignment.End) {
                 // Charger → SoC; dim the battery path only while bypass is active.
                 val active = cs.primary
                 val idle = cs.outlineVariant
-                Canvas(Modifier.weight(1f).height(48.dp)) {
+                Canvas(Modifier.fillMaxWidth().height(40.dp)) {
                     val h = size.height
                     val w = size.width
                     drawLine(active, Offset(0f, h / 2), Offset(w * 0.3f, h / 2), 4.dp.toPx(),

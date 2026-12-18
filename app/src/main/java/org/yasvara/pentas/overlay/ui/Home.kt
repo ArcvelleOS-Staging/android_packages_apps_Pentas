@@ -38,6 +38,7 @@ import androidx.compose.foundation.pager.HorizontalPager
 import androidx.compose.foundation.pager.rememberPagerState
 import androidx.compose.foundation.rememberScrollState
 import androidx.compose.foundation.selection.selectable
+import androidx.compose.foundation.selection.selectableGroup
 import androidx.compose.foundation.shape.CircleShape
 import androidx.compose.foundation.shape.RoundedCornerShape
 import androidx.compose.foundation.verticalScroll
@@ -118,6 +119,10 @@ private fun ColumnScope.Controls() {
     Tools()
 }
 
+private val QuickBrightnessHeight = 36.dp
+private val QuickToggleHeight = 44.dp
+private val MediaHeight = 64.dp
+
 /** Horizontal pages adapt to the available height without dropping any quick controls. */
 @OptIn(ExperimentalFoundationApi::class)
 @Composable
@@ -128,14 +133,20 @@ private fun GameQuickPages(modifier: Modifier) {
     val tools = o.tiles.tools
     val media by o.media.now
     BoxWithConstraints(modifier) {
-        val toolHeight = (27f + 9.5f * LocalDensity.current.fontScale).dp.coerceAtLeast(44.dp)
+        // Keep the pager budget in sync with the two controls and the page selector.
+        val scale = LocalDensity.current.fontScale
+        val toolHeight = (28f + 14f * scale).dp.coerceAtLeast(48.dp)
+        val controlsHeight = QuickBrightnessHeight + Kit.Gap + QuickToggleHeight
+        val tabHeight = 40.dp
+        val dotsHeight = 28.dp
         fun firstPageCapacity(height: Dp) = when {
-            height >= 88.dp + toolHeight * 2 -> 6
-            height >= 84.dp + toolHeight -> 3
+            height >= controlsHeight + Kit.Gap + toolHeight * 2 + 4.dp -> 6
+            height >= controlsHeight + Kit.Gap + toolHeight -> 3
             else -> 0
         }
-        val needsMorePages = tools.size > firstPageCapacity(maxHeight - 36.dp)
-        val pageHeight = (maxHeight - 36.dp - if (needsMorePages) 26.dp else 0.dp).coerceAtLeast(0.dp)
+        val available = maxHeight - tabHeight - Kit.Gap
+        val needsMorePages = tools.size > firstPageCapacity(available)
+        val pageHeight = (available - if (needsMorePages) dotsHeight + Kit.Gap else 0.dp).coerceAtLeast(0.dp)
         val firstTools = tools.take(firstPageCapacity(pageHeight))
         val rows = ((pageHeight.value + 4f) / (toolHeight.value + 4f)).toInt().coerceIn(1, 3)
         val toolPages = tools.drop(firstTools.size).chunked(rows * 3)
@@ -145,14 +156,14 @@ private fun GameQuickPages(modifier: Modifier) {
 
         Column(Modifier.fillMaxSize(), verticalArrangement = Arrangement.spacedBy(Kit.Gap)) {
             Row(
-                Modifier.fillMaxWidth().height(30.dp).clip(RoundedCornerShape(16.dp))
+                Modifier.fillMaxWidth().height(tabHeight).selectableGroup().clip(CircleShape)
                     .background(MaterialTheme.colorScheme.surfaceContainerHigh).padding(2.dp),
                 horizontalArrangement = Arrangement.spacedBy(3.dp),
             ) {
                 listOf("Live", "Controls").forEachIndexed { index, title ->
                     val selected = selectedTab == index
                     Box(
-                        Modifier.weight(1f).fillMaxHeight().clip(RoundedCornerShape(14.dp))
+                        Modifier.weight(1f).fillMaxHeight().clip(CircleShape)
                             .background(if (selected) MaterialTheme.colorScheme.secondaryContainer else androidx.compose.ui.graphics.Color.Transparent)
                             .selectable(selected = selected, role = Role.Tab) {
                                 if (!selected) {
@@ -171,8 +182,8 @@ private fun GameQuickPages(modifier: Modifier) {
                             )
                             Text(
                                 if (index == 1 && pager.currentPage > 0 && pageCount > 2) "$title ${pager.currentPage}/${pageCount - 1}" else title,
-                                style = label(11.sp, 620),
-                                maxLines = 1,
+                                style = label(12.sp, 620),
+                                maxLines = 1, overflow = TextOverflow.Ellipsis,
                                 color = if (selected) MaterialTheme.colorScheme.onSecondaryContainer else MaterialTheme.colorScheme.onSurfaceVariant,
                             )
                         }
@@ -188,7 +199,7 @@ private fun GameQuickPages(modifier: Modifier) {
             ) { page ->
                 when (page) {
                     0 -> {
-                        val liveHeight = if (media == null) 128.dp else 190.dp
+                        val liveHeight = 86.dp + Kit.Gap + 36.dp + if (media == null) 0.dp else Kit.Gap + MediaHeight
                         val liveScroll = pageHeight < liveHeight
                         Column(Modifier.fillMaxSize().then(if (liveScroll) Modifier.verticalScroll(rememberScrollState()) else Modifier)) {
                             Monitor(Modifier.fillMaxWidth().height(pageHeight.coerceAtLeast(liveHeight)), scrollControls = false) {
@@ -197,14 +208,14 @@ private fun GameQuickPages(modifier: Modifier) {
                             }
                         }
                     }
-                    1 -> GameControlsPage(firstTools, showControls = true, scroll = pageHeight < 78.dp, toolHeight = toolHeight)
+                    1 -> GameControlsPage(firstTools, showControls = true, scroll = pageHeight < controlsHeight, toolHeight = toolHeight)
                     else -> GameControlsPage(toolPages.getOrNull(page - 2).orEmpty(), showControls = false, scroll = pageHeight < toolHeight, toolHeight = toolHeight)
                 }
             }
 
             if (pageCount > 2) {
                 Row(
-                    Modifier.fillMaxWidth().height(20.dp).horizontalScroll(rememberScrollState()),
+                    Modifier.fillMaxWidth().height(dotsHeight).horizontalScroll(rememberScrollState()),
                     horizontalArrangement = Arrangement.spacedBy(4.dp, Alignment.CenterHorizontally),
                     verticalAlignment = Alignment.CenterVertically,
                 ) {
@@ -212,7 +223,7 @@ private fun GameQuickPages(modifier: Modifier) {
                         val selected = index == pager.currentPage
                         val width by animateDpAsState(if (selected) 14.dp else 4.dp, Kit.fast(), label = "game-page-dot")
                         Box(
-                            Modifier.size(24.dp, 20.dp).clip(CircleShape)
+                            Modifier.size(32.dp, dotsHeight).clip(CircleShape)
                                 .clickable(role = Role.Button) {
                                     if (!selected) {
                                         view.performHapticFeedback(HapticFeedbackConstants.SEGMENT_TICK)
@@ -246,8 +257,8 @@ private fun GameControlsPage(tools: List<TileAction>, showControls: Boolean, scr
     Column(Modifier.fillMaxWidth().then(if (scroll) Modifier.verticalScroll(rememberScrollState()) else Modifier),
         verticalArrangement = Arrangement.spacedBy(Kit.Gap)) {
         if (showControls) {
-            BrightnessRow(height = 32.dp)
-            Toggles(height = 40.dp)
+            BrightnessRow(height = QuickBrightnessHeight)
+            Toggles(height = QuickToggleHeight)
         }
         if (tools.isNotEmpty()) {
             Column(verticalArrangement = Arrangement.spacedBy(4.dp)) {
@@ -407,19 +418,21 @@ private fun MediaCard() {
         var t by remember { mutableLongStateOf(android.os.SystemClock.elapsedRealtime()) }
         LaunchedEffect(n.playing) { while (n.playing) { t = android.os.SystemClock.elapsedRealtime(); delay(1000) } }
         Row(
-            Modifier.fillMaxWidth().height(56.dp).clip(RoundedCornerShape(18.dp)).background(cs.surfaceContainer)
+            Modifier.fillMaxWidth().height(MediaHeight).clip(RoundedCornerShape(20.dp)).background(cs.surfaceContainer)
                 .padding(start = 8.dp, end = 6.dp),
-            verticalAlignment = Alignment.CenterVertically, horizontalArrangement = Arrangement.spacedBy(8.dp),
+            verticalAlignment = Alignment.CenterVertically, horizontalArrangement = Arrangement.spacedBy(4.dp),
         ) {
             val cookie = MaterialShapes.Cookie9Sided.toShape()
-            Box(Modifier.size(40.dp).clip(cookie).background(cs.tertiaryContainer), contentAlignment = Alignment.Center) {
+            Box(Modifier.size(42.dp).clip(if (n.art == null) cookie else RoundedCornerShape(12.dp)).background(cs.tertiaryContainer), contentAlignment = Alignment.Center) {
                 n.art?.let { Image(it.asImageBitmap(), null, Modifier.fillMaxSize(), contentScale = ContentScale.Crop) }
                     ?: Glyph(R.drawable.sym_music_note, cs.onTertiaryContainer, 18.dp)
             }
-            Column(Modifier.weight(1f), verticalArrangement = Arrangement.spacedBy(2.dp)) {
+            Column(Modifier.weight(1f).padding(start = 4.dp), verticalArrangement = Arrangement.spacedBy(2.dp)) {
                 Text(n.title, style = label(12.5.sp, 600), color = cs.onSurface, maxLines = 1, overflow = TextOverflow.Ellipsis)
-                Text(listOf(n.artist, n.app).filter { it.isNotEmpty() }.joinToString(" · "),
-                    style = label(10.5.sp), color = cs.onSurfaceVariant, maxLines = 1, overflow = TextOverflow.Ellipsis)
+                if (LocalDensity.current.fontScale <= 1.4f) {
+                    Text(listOf(n.artist, n.app).filter { it.isNotEmpty() }.joinToString(" · "),
+                        style = label(10.5.sp), color = cs.onSurfaceVariant, maxLines = 1, overflow = TextOverflow.Ellipsis)
+                }
                 if (n.durationMs > 0) {
                     val p = (n.position(t).toFloat() / n.durationMs).coerceIn(0f, 1f)
                     LinearWavyProgressIndicator(
@@ -432,12 +445,12 @@ private fun MediaCard() {
             RoundButton(R.drawable.sym_skip_previous, "Previous", {
                 view.performHapticFeedback(HapticFeedbackConstants.CONTEXT_CLICK)
                 o.media.previous()
-            }, size = 28.dp)
+            }, size = 40.dp)
             MediaPlay(n.playing, o.media::playPause)
             RoundButton(R.drawable.sym_skip_next, "Next", {
                 view.performHapticFeedback(HapticFeedbackConstants.CONTEXT_CLICK)
                 o.media.next()
-            }, size = 28.dp)
+            }, size = 40.dp)
         }
     }
 }

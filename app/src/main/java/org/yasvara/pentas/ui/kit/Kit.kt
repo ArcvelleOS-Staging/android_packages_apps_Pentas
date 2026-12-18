@@ -18,6 +18,7 @@ import androidx.compose.foundation.clickable
 import androidx.compose.foundation.combinedClickable
 import androidx.compose.foundation.gestures.detectHorizontalDragGestures
 import androidx.compose.foundation.gestures.detectTapGestures
+import androidx.compose.foundation.layout.heightIn
 import androidx.compose.foundation.progressSemantics
 import androidx.compose.foundation.selection.selectable
 import androidx.compose.foundation.selection.selectableGroup
@@ -67,6 +68,7 @@ import androidx.compose.ui.semantics.Role
 import androidx.compose.ui.semantics.ProgressBarRangeInfo
 import androidx.compose.ui.semantics.contentDescription
 import androidx.compose.ui.semantics.disabled
+import androidx.compose.ui.semantics.heading
 import androidx.compose.ui.semantics.progressBarRangeInfo
 import androidx.compose.ui.semantics.semantics
 import androidx.compose.ui.semantics.setProgress
@@ -94,7 +96,7 @@ object Kit {
     val Gap = 6.dp
     val Card = 18.dp
     val Inner = 5.dp
-    val Control = 30.dp
+    val Control = 44.dp
 
     /** Google Sans Flex from the ROM's named family; Roboto where the ROM lacks it. */
     val Sans: FontFamily by lazy {
@@ -164,8 +166,8 @@ fun Block(
 @Composable
 fun Section(text: String, modifier: Modifier = Modifier) {
     Text(
-        text, modifier.padding(start = 4.dp, top = 4.dp),
-        style = label(10.5.sp, 600), color = MaterialTheme.colorScheme.primary,
+        text, modifier.padding(start = 4.dp, top = 6.dp).semantics { heading() },
+        style = label(13.sp, 650), color = MaterialTheme.colorScheme.primary,
     )
 }
 
@@ -312,11 +314,11 @@ fun SettingRow(
 ) {
     val cs = MaterialTheme.colorScheme
     Row(
-        modifier.fillMaxWidth().height(32.dp),
+        modifier.fillMaxWidth().heightIn(min = 44.dp),
         verticalAlignment = Alignment.CenterVertically,
         horizontalArrangement = Arrangement.spacedBy(6.dp),
     ) {
-        Text(text, style = label(12.5.sp), color = cs.onSurface, maxLines = 2,
+        Text(text, style = label(14.sp), color = cs.onSurface, maxLines = 2,
             overflow = TextOverflow.Ellipsis, modifier = Modifier.weight(1f))
         tag?.invoke()
         value?.let { Text(it, style = num(12.sp, 500), color = cs.onSurfaceVariant) }
@@ -327,7 +329,7 @@ fun SettingRow(
 @Composable
 fun SwitchRow(text: String, checked: Boolean, onChange: (Boolean) -> Unit, tag: (@Composable () -> Unit)? = null) {
     val view = LocalView.current
-    SettingRow(text, modifier = Modifier.toggleable(checked, role = Role.Switch) { value ->
+    SettingRow(text, modifier = Modifier.heightIn(min = 48.dp).toggleable(checked, role = Role.Switch) { value ->
         view.performHapticFeedback(
             if (value) HapticFeedbackConstants.TOGGLE_ON else HapticFeedbackConstants.TOGGLE_OFF,
         )
@@ -596,12 +598,12 @@ fun PageHeader(
     trailing: @Composable RowScope.() -> Unit = {},
 ) {
     Row(
-        Modifier.fillMaxWidth().height(32.dp),
+        Modifier.fillMaxWidth().heightIn(min = 44.dp),
         verticalAlignment = Alignment.CenterVertically,
-        horizontalArrangement = Arrangement.spacedBy(8.dp),
+        horizontalArrangement = Arrangement.spacedBy(10.dp),
     ) {
-        RoundButton(back, "Back", onBack)
-        Text(title, style = label(15.sp, 600), color = MaterialTheme.colorScheme.onSurface, maxLines = 1,
+        RoundButton(back, "Back", onBack, size = 40.dp)
+        Text(title, style = label(17.sp, 620), color = MaterialTheme.colorScheme.onSurface, maxLines = 1,
             overflow = TextOverflow.Ellipsis, modifier = Modifier.weight(1f))
         trailing()
     }
@@ -621,7 +623,7 @@ fun ListItem(
 ) {
     val cs = MaterialTheme.colorScheme
     Row(
-        modifier.fillMaxWidth().clip(shape)
+        modifier.fillMaxWidth().heightIn(min = 48.dp).clip(shape)
             .background(if (selected) cs.secondaryContainer else cs.surfaceContainer)
             .then(if (onClick != null) Modifier.clickable(onClick = onClick) else Modifier)
             .padding(horizontal = 10.dp, vertical = 7.dp),
@@ -631,12 +633,13 @@ fun ListItem(
         leading?.invoke()
         Column(Modifier.weight(1f)) {
             Text(
-                title, style = label(13.sp, if (selected) 600 else 550), maxLines = 1,
+                title, style = label(14.sp, if (selected) 650 else 550), maxLines = 2,
                 overflow = TextOverflow.Ellipsis,
                 color = if (selected) cs.onSecondaryContainer else cs.onSurface,
             )
             subtitle?.let {
-                Text(it, style = label(11.sp), color = cs.onSurfaceVariant, maxLines = 1, overflow = TextOverflow.Ellipsis)
+                Text(it, style = label(12.sp), color = if (selected) cs.onSecondaryContainer else cs.onSurfaceVariant,
+                    maxLines = 2, overflow = TextOverflow.Ellipsis)
             }
         }
         trailing?.invoke()

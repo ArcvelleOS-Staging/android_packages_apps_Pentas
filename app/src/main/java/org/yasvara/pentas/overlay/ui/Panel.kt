@@ -28,6 +28,7 @@ import androidx.compose.foundation.layout.height
 import androidx.compose.foundation.layout.padding
 import androidx.compose.foundation.layout.width
 import androidx.compose.foundation.rememberScrollState
+import androidx.compose.foundation.selection.selectableGroup
 import androidx.compose.foundation.shape.RoundedCornerShape
 import androidx.compose.foundation.verticalScroll
 import androidx.compose.material3.MaterialTheme
@@ -40,6 +41,7 @@ import androidx.compose.ui.Alignment
 import androidx.compose.ui.draw.clip
 import androidx.compose.ui.graphics.graphicsLayer
 import androidx.compose.ui.graphics.asImageBitmap
+import androidx.compose.ui.platform.LocalDensity
 import androidx.compose.ui.platform.LocalView
 import androidx.compose.ui.platform.LocalContext
 import androidx.compose.ui.semantics.Role
@@ -58,6 +60,7 @@ import org.yasvara.pentas.ui.kit.Kit
 import org.yasvara.pentas.ui.kit.PageHeader
 import org.yasvara.pentas.ui.kit.RoundButton
 import org.yasvara.pentas.ui.kit.label
+import org.yasvara.pentas.ui.kit.segmentShape
 
 val PanelWidth = 320.dp
 
@@ -131,19 +134,19 @@ private fun GameTabs(onClose: () -> Unit) {
         Modifier.fillMaxWidth().padding(start = 14.dp, end = 14.dp, top = 8.dp),
         verticalAlignment = Alignment.CenterVertically, horizontalArrangement = Arrangement.spacedBy(8.dp),
     ) {
-        Text("PENTAS", style = label(10.sp, 700), color = cs.primary)
+        Text("PENTAS", style = label(11.sp, 700), color = cs.primary)
         gameIcon?.let {
-            Image(it, game, Modifier.width(22.dp).height(22.dp).clip(RoundedCornerShape(7.dp)))
+            Image(it, null, Modifier.width(26.dp).height(26.dp).clip(RoundedCornerShape(8.dp)))
         }
-        Text(game, style = label(10.sp), color = cs.onSurfaceVariant,
+        Text(game, style = label(12.sp, 550), color = cs.onSurfaceVariant,
             maxLines = 1, overflow = TextOverflow.Ellipsis, modifier = Modifier.weight(1f))
         RoundButton(R.drawable.sym_close, "Close game panel", {
             view.performHapticFeedback(HapticFeedbackConstants.CONTEXT_CLICK)
             onClose()
-        }, size = 26.dp)
+        }, size = 40.dp)
     }
     Row(
-        Modifier.fillMaxWidth().padding(start = 10.dp, end = 10.dp, top = 10.dp),
+        Modifier.fillMaxWidth().selectableGroup().padding(start = 10.dp, end = 10.dp, top = 6.dp),
         horizontalArrangement = Arrangement.spacedBy(4.dp),
     ) {
         tabs.forEachIndexed { index, (title, icon, action) ->
@@ -157,8 +160,8 @@ private fun GameTabs(onClose: () -> Unit) {
             )
             val foreground = if (active) cs.onSecondaryContainer else cs.onSurfaceVariant
             Row(
-                Modifier.weight(1f).height(40.dp).graphicsLayer { scaleX = scale; scaleY = scale }
-                    .clip(RoundedCornerShape(15.dp)).background(background)
+                Modifier.weight(1f).height(48.dp).graphicsLayer { scaleX = scale; scaleY = scale }
+                    .clip(segmentShape(index, tabs.size, active, 24.dp)).background(background)
                     .selectable(selected = active, role = Role.Tab,
                         interactionSource = interaction, indication = null) {
                         if (!active) {
@@ -169,9 +172,9 @@ private fun GameTabs(onClose: () -> Unit) {
                 verticalAlignment = Alignment.CenterVertically,
                 horizontalArrangement = Arrangement.spacedBy(5.dp, Alignment.CenterHorizontally),
             ) {
-                Glyph(icon, foreground, 16.dp)
-                Text(title, style = label(11.sp, if (active) 650 else 500),
-                    color = foreground)
+                if (LocalDensity.current.fontScale <= 1.3f) Glyph(icon, foreground, 17.dp)
+                Text(title, style = label(12.sp, if (active) 650 else 500),
+                    color = foreground, maxLines = 1, overflow = TextOverflow.Ellipsis)
             }
         }
     }
