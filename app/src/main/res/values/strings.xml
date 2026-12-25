@@ -35,4 +35,12 @@
     <string name="call_answered">Answered call from %1$s</string>
     <string name="call_declined">Declined call from %1$s</string>
     <string name="record_game_unavailable">Open the game and try recording again.</string>
+    <string name="library_controls">Settings</string>
+    <string name="library_resume">Resume</string>
+    <string name="library_play">Play</string>
+    <string name="library_unavailable">This game is unavailable. Check that it is installed and enabled.</string>
+    <string name="library_performance">Game performance</string>
+    <string name="library_performance_hint">Record a session from the in-game panel to see play time and frame rate here.</string>
+    <string name="library_last_session">Last session · %1$s</string>
+    <string name="library_session_stats">%1$s · %2$.0f fps average</string>
 </resources>

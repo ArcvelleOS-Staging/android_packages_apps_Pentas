@@ -32,7 +32,10 @@ import androidx.compose.foundation.lazy.items
 import androidx.compose.foundation.shape.CircleShape
 import androidx.compose.foundation.shape.RoundedCornerShape
 import androidx.compose.foundation.text.BasicTextField
+import androidx.compose.material3.Button
 import androidx.compose.material3.ExperimentalMaterial3Api
+import androidx.compose.material3.FilledTonalButton
+import androidx.compose.ui.res.stringResource
 import androidx.compose.material3.MaterialTheme
 import androidx.compose.material3.ModalBottomSheet
 import androidx.compose.material3.Text
@@ -114,7 +117,11 @@ private fun gamesOf(ctx: Context, system: SystemSettings): List<String> {
 }
 
 @Composable
-internal fun Library(cachedGames: List<String>, onLoaded: (List<String>) -> Unit) {
+internal fun Library(
+    cachedGames: List<String>,
+    onLoaded: (List<String>) -> Unit,
+    insights: @Composable () -> Unit,
+) {
     val ctx = LocalContext.current
     val cs = MaterialTheme.colorScheme
     val deps = remember { EntryPointAccessors.fromApplication(ctx.applicationContext, LibraryDeps::class.java) }
@@ -175,6 +182,7 @@ internal fun Library(cachedGames: List<String>, onLoaded: (List<String>) -> Unit
                 modifier = Modifier.padding(start = 4.dp, top = 6.dp))
             key(pkg) { GameCard(pkg, pkg == live, deps, Modifier.fillMaxWidth(), featured = true) }
         }
+        if (query.isBlank() && games.size in 1..4) insights()
         val others = if (query.isBlank()) shown.drop(1) else shown
         if (others.isNotEmpty()) {
             Row(Modifier.fillMaxWidth().padding(top = 10.dp, bottom = 4.dp),
@@ -216,24 +224,79 @@ private fun GameCard(pkg: String, live: Boolean, deps: LibraryDeps, modifier: Mo
     val ctx = LocalContext.current
     val view = LocalView.current
     val cs = MaterialTheme.colorScheme
-    val fontScale = LocalDensity.current.fontScale
     val pm = ctx.packageManager
     val label = remember(pkg) { runCatching { pm.getApplicationLabel(pm.getApplicationInfo(pkg, 0)).toString() }.getOrDefault(pkg) }
-    val icon = remember(pkg) { runCatching { pm.getApplicationIcon(pkg).toBitmap(144, 144).asImageBitmap() }.getOrNull() }
+    val icon by produceState<androidx.compose.ui.graphics.ImageBitmap?>(null, pkg, pm) {
+        value = withContext(Dispatchers.IO) {
+            runCatching { pm.getApplicationIcon(pkg).toBitmap(144, 144).asImageBitmap() }.getOrNull()
+        }
+    }
     val banner by produceState(deps.banners().getCached(pkg)?.localPath?.let { deps.bitmaps().get(it) }, pkg) {
         if (value == null && deps.settings().bannerAutoFetch) {
             value = deps.banners().getOrFetch(pkg, BannerSource.fromKey(deps.settings().bannerSource))
                 ?.localPath?.let { withContext(Dispatchers.IO) { deps.bitmaps().get(it) } }
         }
     }
-    BoxWithConstraints(modifier.fillMaxWidth()) {
-        // Keep the text clear of the launch button, even on narrow screens.
+    Column(modifier.fillMaxWidth(), verticalArrangement = Arrangement.spacedBy(4.dp)) {
+        GameArtwork(label, icon, banner, live, featured, onSettings = { GameActivity.start(ctx, pkg) })
+        if (featured) {
+            Row(Modifier.fillMaxWidth(), horizontalArrangement = Arrangement.spacedBy(6.dp)) {
+                FilledTonalButton(
+                    onClick = { GameActivity.start(ctx, pkg) },
+                    modifier = Modifier.weight(1f).heightIn(min = 56.dp),
+                    shape = RoundedCornerShape(6.dp, 6.dp, 6.dp, 26.dp),
+                ) {
+                    Glyph(R.drawable.sym_tune, cs.onSecondaryContainer, 20.dp)
+                    Spacer(Modifier.size(8.dp))
+                    Text(stringResource(R.string.library_controls))
+                }
+                Button(
+                    onClick = {
+                        try {
+                            val launch = pm.getLaunchIntentForPackage(pkg)
+                                ?: throw android.content.ActivityNotFoundException()
+                            ctx.startActivity(launch)
+                            view.performHapticFeedback(HapticFeedbackConstants.CONFIRM)
+                        } catch (_: android.content.ActivityNotFoundException) {
+                            showLaunchError(ctx)
+                        } catch (_: SecurityException) {
+                            showLaunchError(ctx)
+                        }
+                    },
+                    modifier = Modifier.weight(1f).heightIn(min = 56.dp),
+                    shape = RoundedCornerShape(6.dp, 6.dp, 26.dp, 6.dp),
+                ) {
+                    Glyph(R.drawable.sym_play_arrow, cs.onPrimary, 22.dp)
+                    Spacer(Modifier.size(6.dp))
+                    Text(stringResource(if (live) R.string.library_resume else R.string.library_play))
+                }
+            }
+        }
+    }
+}
+
+private fun showLaunchError(context: android.content.Context) {
+    android.widget.Toast.makeText(context, R.string.library_unavailable, android.widget.Toast.LENGTH_SHORT).show()
+}
+
+@Composable
+private fun GameArtwork(
+    label: String,
+    icon: androidx.compose.ui.graphics.ImageBitmap?,
+    banner: android.graphics.Bitmap?,
+    live: Boolean,
+    featured: Boolean,
+    onSettings: () -> Unit,
+) {
+    val cs = MaterialTheme.colorScheme
+    val fontScale = LocalDensity.current.fontScale
+    BoxWithConstraints(Modifier.fillMaxWidth()) {
         val minHeight = (if (featured) 192.dp else 128.dp) * fontScale.coerceAtLeast(1f)
         val cardHeight = if (featured) (maxWidth / 1.85f).coerceAtMost(280.dp) else maxWidth / 1.25f
         Box(
             Modifier.fillMaxWidth().height(cardHeight.coerceAtLeast(minHeight))
-                .clip(RoundedCornerShape(28.dp))
-                .pressable { GameActivity.start(ctx, pkg) }
+                .clip(if (featured) RoundedCornerShape(28.dp, 28.dp, 6.dp, 6.dp) else RoundedCornerShape(28.dp))
+                .pressable { onSettings() }
                 .background(cs.surfaceContainer),
         ) {
             banner?.let { Image(it.asImageBitmap(), null, Modifier.fillMaxSize(), contentScale = ContentScale.Crop) }
@@ -247,13 +310,7 @@ private fun GameCard(pkg: String, live: Boolean, deps: LibraryDeps, modifier: Mo
                 icon?.let { Image(it, null, Modifier.size(if (featured) 44.dp else 36.dp).clip(RoundedCornerShape(10.dp))) }
                 Text(label, style = label(if (featured) 22.sp else 14.sp, 600), color = cs.onSurface,
                     maxLines = 1, overflow = TextOverflow.Ellipsis)
-                if (featured) Text("Game settings", style = label(13.sp), color = cs.onSurfaceVariant)
             }
-            val launch = remember(pkg, featured, pm) { if (featured) pm.getLaunchIntentForPackage(pkg) else null }
-            if (launch != null) RoundButton(R.drawable.sym_play_arrow, "Launch $label", {
-                view.performHapticFeedback(HapticFeedbackConstants.CONFIRM)
-                ctx.startActivity(launch)
-            }, Modifier.align(Alignment.TopEnd).padding(12.dp), size = 48.dp, active = true)
             if (live && !featured) Text(
                 "Playing", Modifier.align(Alignment.TopStart).padding(10.dp).clip(CircleShape).background(cs.primary)
                     .padding(horizontal = 10.dp, vertical = 3.dp),

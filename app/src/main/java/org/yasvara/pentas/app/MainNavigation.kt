@@ -56,6 +56,7 @@ import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.draw.clip
 import androidx.compose.ui.graphics.graphicsLayer
+import androidx.compose.ui.res.stringResource
 import androidx.compose.ui.platform.LocalContext
 import androidx.compose.ui.platform.LocalView
 import androidx.compose.ui.semantics.Role
@@ -103,7 +104,14 @@ fun PentasMain() {
     val navigationScope = rememberCoroutineScope()
     val hapticView = LocalView.current
     var cachedGames by remember { mutableStateOf(emptyList<String>()) }
-    var cachedSessions by remember { mutableStateOf(emptyList<SessionListItem>()) }
+    val app = LocalContext.current.applicationContext
+    var rev by remember { mutableStateOf(0) }
+    LifecycleEventEffect(Lifecycle.Event.ON_RESUME) { rev++ }
+    val recent by produceState<List<SessionListItem>?>(null, rev) {
+        value = withContext(Dispatchers.IO) {
+            FpsStatsRepository(app).listSessions().sortedByDescending { it.startTimeMs }
+        }
+    }
     BackHandler(pagerState.currentPage != MainTab.GAMES.ordinal || pagerState.isScrollInProgress) {
         navigationScope.launch { pagerState.animateScrollToPage(MainTab.GAMES.ordinal) }
     }
@@ -118,8 +126,10 @@ fun PentasMain() {
             val destination = MainTab.entries[page]
             tabState.SaveableStateProvider(destination.name) {
                 when (destination) {
-                    MainTab.GAMES -> Library(cachedGames) { cachedGames = it }
-                    MainTab.SESSIONS -> SessionsTab(cachedSessions) { cachedSessions = it }
+                    MainTab.GAMES -> Library(cachedGames, onLoaded = { cachedGames = it }) {
+                        recent?.let { LibrarySession(it.firstOrNull()) }
+                    }
+                    MainTab.SESSIONS -> SessionsTab(recent.orEmpty())
                     MainTab.SETTINGS -> PentasSettingsScreen(
                         onBack = { navigationScope.launch { pagerState.animateScrollToPage(MainTab.GAMES.ordinal) } },
                         showBack = false,
@@ -252,18 +262,36 @@ private fun MainNavigationItem(
 }
 
 @Composable
-private fun SessionsTab(cachedSessions: List<SessionListItem>, onLoaded: (List<SessionListItem>) -> Unit) {
+private fun LibrarySession(last: SessionListItem?) {
     val ctx = LocalContext.current
     val cs = MaterialTheme.colorScheme
-    var rev by rememberSaveable { mutableStateOf(0) }
-    LifecycleEventEffect(Lifecycle.Event.ON_RESUME) { rev++ }
-    val sessions by produceState(cachedSessions, rev) {
-        value = withContext(Dispatchers.IO) {
-            FpsStatsRepository(ctx.applicationContext).listSessions()
+    val action = if (last == null) Modifier else Modifier.pressable { openSession(ctx, last) }
+    Row(
+        Modifier.fillMaxWidth().padding(top = 8.dp).clip(RoundedCornerShape(24.dp))
+            .background(cs.surfaceContainer).then(action).padding(18.dp),
+        verticalAlignment = Alignment.CenterVertically,
+        horizontalArrangement = Arrangement.spacedBy(14.dp),
+    ) {
+        Glyph(R.drawable.sym_monitoring, cs.primary, 26.dp)
+        Column(Modifier.weight(1f), verticalArrangement = Arrangement.spacedBy(4.dp)) {
+            if (last == null) {
+                Text(stringResource(R.string.library_performance), style = label(16.sp, 600), color = cs.onSurface)
+                Text(stringResource(R.string.library_performance_hint), style = label(14.sp), color = cs.onSurfaceVariant)
+            } else {
+                Text(stringResource(R.string.library_last_session, last.appName),
+                    style = label(15.sp, 600), color = cs.onSurface)
+                Text(stringResource(R.string.library_session_stats, duration(last.durationSec), last.fpsAvg.toDouble()),
+                    style = num(18.sp, 620), color = cs.primary)
+                Text(date(last.startTimeMs), style = label(12.sp), color = cs.onSurfaceVariant)
+            }
         }
-        onLoaded(value)
     }
-    val recent = sessions.sortedByDescending { it.startTimeMs }
+}
+
+@Composable
+private fun SessionsTab(recent: List<SessionListItem>) {
+    val ctx = LocalContext.current
+    val cs = MaterialTheme.colorScheme
     Screen("Sessions", onBack = null, bottomBar = true) {
         if (recent.isEmpty()) {
             Column(
