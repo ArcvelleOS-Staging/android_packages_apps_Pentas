@@ -108,18 +108,27 @@ interface LibraryDeps {
     fun bitmaps(): BannerBitmapCache
 }
 
-private fun gamesOf(ctx: Context, system: SystemSettings): List<String> {
+private fun gamesOf(ctx: Context, system: SystemSettings): Map<String, String> {
     val pm = ctx.packageManager
     system.syncDetected(pm)
-    return system.games
-        .filter { runCatching { pm.getApplicationInfo(it, 0) }.isSuccess }
-        .sortedBy { runCatching { pm.getApplicationLabel(pm.getApplicationInfo(it, 0)).toString().lowercase() }.getOrDefault(it) }
+    return system.games.mapNotNull { pkg ->
+        runCatching {
+            val app = pm.getApplicationInfo(pkg, 0)
+            pkg to pm.getApplicationLabel(app).toString().ifBlank { pkg }
+        }.getOrNull()
+    }.sortedBy { it.second.lowercase() }.toMap()
+}
+
+internal fun matchesGame(query: String, label: String, pkg: String): Boolean {
+    val term = query.trim()
+    return term.isEmpty() || label.contains(term, ignoreCase = true) ||
+        pkg.contains(term, ignoreCase = true)
 }
 
 @Composable
 internal fun Library(
-    cachedGames: List<String>,
-    onLoaded: (List<String>) -> Unit,
+    cachedGames: Map<String, String>,
+    onLoaded: (Map<String, String>) -> Unit,
     insights: @Composable () -> Unit,
 ) {
     val ctx = LocalContext.current
@@ -129,20 +138,15 @@ internal fun Library(
     var adding by remember { mutableStateOf(false) }
     var query by rememberSaveable { mutableStateOf("") }
     LifecycleEventEffect(Lifecycle.Event.ON_RESUME) { rev++ }
-    val games by produceState(cachedGames, rev) {
+    val labels by produceState(cachedGames, rev) {
         value = withContext(Dispatchers.IO) { gamesOf(ctx, deps.system()) }
         onLoaded(value)
     }
+    val games = labels.keys.toList()
     val live = remember(rev) { Settings.System.getString(ctx.contentResolver, SessionService.KEY_SESSION_LIVE).orEmpty() }
     val ordered = if (live in games) listOf(live) + games.filterNot { it == live } else games
     val searchVisible = games.size >= 5 || query.isNotEmpty()
-    val labels = remember(ctx, games, rev) { mutableMapOf<String, String>() }
-    val shown = if (query.isBlank()) ordered else ordered.filter { pkg ->
-        labels.getOrPut(pkg) {
-            runCatching { ctx.packageManager.getApplicationLabel(ctx.packageManager.getApplicationInfo(pkg, 0)).toString() }
-                .getOrDefault(pkg)
-        }.contains(query.trim(), ignoreCase = true)
-    }
+    val shown = ordered.filter { matchesGame(query, labels.getValue(it), it) }
     Screen("Games", onBack = null, bottomBar = true, actions = {
         RoundButton(R.drawable.sym_tune, "Global settings", { ctx.startActivity(Intent(ctx, GlobalActivity::class.java)) }, size = 48.dp)
         if (games.isNotEmpty()) {
@@ -180,7 +184,7 @@ internal fun Library(
         if (query.isBlank()) shown.firstOrNull()?.let { pkg ->
             Text(if (pkg == live) "Playing now" else "Ready to play", style = label(14.sp, 650), color = cs.primary,
                 modifier = Modifier.padding(start = 4.dp, top = 6.dp))
-            key(pkg) { GameCard(pkg, pkg == live, deps, Modifier.fillMaxWidth(), featured = true) }
+            key(pkg) { GameCard(pkg, labels.getValue(pkg), pkg == live, deps, Modifier.fillMaxWidth(), featured = true) }
         }
         if (query.isBlank() && games.size in 1..4) insights()
         val others = if (query.isBlank()) shown.drop(1) else shown
@@ -194,11 +198,11 @@ internal fun Library(
                         .padding(horizontal = 12.dp, vertical = 4.dp))
             }
             BoxWithConstraints(Modifier.fillMaxWidth()) {
-                val columns = (maxWidth / (144.dp * LocalDensity.current.fontScale.coerceAtLeast(1f))).toInt().coerceIn(1, 4)
+                val columns = ((maxWidth + 10.dp) / (144.dp * LocalDensity.current.fontScale.coerceAtLeast(1f) + 10.dp)).toInt().coerceIn(1, 4)
                 Column(verticalArrangement = Arrangement.spacedBy(10.dp)) {
                     others.chunked(columns).forEach { group ->
                         Row(Modifier.fillMaxWidth(), horizontalArrangement = Arrangement.spacedBy(10.dp)) {
-                            group.forEach { pkg -> key(pkg) { GameCard(pkg, pkg == live, deps, Modifier.weight(1f)) } }
+                            group.forEach { pkg -> key(pkg) { GameCard(pkg, labels.getValue(pkg), pkg == live, deps, Modifier.weight(1f)) } }
                             repeat(columns - group.size) { Spacer(Modifier.weight(1f)) }
                         }
                     }
@@ -220,25 +224,39 @@ internal fun Library(
 }
 
 @Composable
-private fun GameCard(pkg: String, live: Boolean, deps: LibraryDeps, modifier: Modifier, featured: Boolean = false) {
+private fun GameCard(pkg: String, label: String, live: Boolean, deps: LibraryDeps, modifier: Modifier, featured: Boolean = false) {
     val ctx = LocalContext.current
     val view = LocalView.current
     val cs = MaterialTheme.colorScheme
     val pm = ctx.packageManager
-    val label = remember(pkg) { runCatching { pm.getApplicationLabel(pm.getApplicationInfo(pkg, 0)).toString() }.getOrDefault(pkg) }
     val icon by produceState<androidx.compose.ui.graphics.ImageBitmap?>(null, pkg, pm) {
         value = withContext(Dispatchers.IO) {
             runCatching { pm.getApplicationIcon(pkg).toBitmap(144, 144).asImageBitmap() }.getOrNull()
         }
     }
-    val banner by produceState(deps.banners().getCached(pkg)?.localPath?.let { deps.bitmaps().get(it) }, pkg) {
-        if (value == null && deps.settings().bannerAutoFetch) {
-            value = deps.banners().getOrFetch(pkg, BannerSource.fromKey(deps.settings().bannerSource))
-                ?.localPath?.let { withContext(Dispatchers.IO) { deps.bitmaps().get(it) } }
+    val banner by produceState<android.graphics.Bitmap?>(null, pkg) {
+        value = withContext(Dispatchers.IO) {
+            val banners = deps.banners()
+            val cached = banners.getCached(pkg)?.localPath?.let { deps.bitmaps().get(it) }
+            if (cached != null || !deps.settings().bannerAutoFetch) cached
+            else banners.getOrFetch(pkg, BannerSource.fromKey(deps.settings().bannerSource))
+                ?.localPath?.let { deps.bitmaps().get(it) }
+        }
+    }
+    val launchGame: () -> Unit = {
+        try {
+            val launch = pm.getLaunchIntentForPackage(pkg)
+                ?: throw android.content.ActivityNotFoundException()
+            ctx.startActivity(launch)
+            view.performHapticFeedback(HapticFeedbackConstants.CONFIRM)
+        } catch (_: android.content.ActivityNotFoundException) {
+            showLaunchError(ctx)
+        } catch (_: SecurityException) {
+            showLaunchError(ctx)
         }
     }
     Column(modifier.fillMaxWidth(), verticalArrangement = Arrangement.spacedBy(4.dp)) {
-        GameArtwork(label, icon, banner, live, featured, onSettings = { GameActivity.start(ctx, pkg) })
+        GameArtwork(label, icon, banner, live, featured, onSettings = { GameActivity.start(ctx, pkg) }, onPlay = launchGame)
         if (featured) {
             Row(Modifier.fillMaxWidth(), horizontalArrangement = Arrangement.spacedBy(6.dp)) {
                 FilledTonalButton(
@@ -251,18 +269,7 @@ private fun GameCard(pkg: String, live: Boolean, deps: LibraryDeps, modifier: Mo
                     Text(stringResource(R.string.library_controls))
                 }
                 Button(
-                    onClick = {
-                        try {
-                            val launch = pm.getLaunchIntentForPackage(pkg)
-                                ?: throw android.content.ActivityNotFoundException()
-                            ctx.startActivity(launch)
-                            view.performHapticFeedback(HapticFeedbackConstants.CONFIRM)
-                        } catch (_: android.content.ActivityNotFoundException) {
-                            showLaunchError(ctx)
-                        } catch (_: SecurityException) {
-                            showLaunchError(ctx)
-                        }
-                    },
+                    onClick = launchGame,
                     modifier = Modifier.weight(1f).heightIn(min = 56.dp),
                     shape = RoundedCornerShape(6.dp, 6.dp, 26.dp, 6.dp),
                 ) {
@@ -287,6 +294,7 @@ private fun GameArtwork(
     live: Boolean,
     featured: Boolean,
     onSettings: () -> Unit,
+    onPlay: () -> Unit,
 ) {
     val cs = MaterialTheme.colorScheme
     val fontScale = LocalDensity.current.fontScale
@@ -311,11 +319,12 @@ private fun GameArtwork(
                 Text(label, style = label(if (featured) 22.sp else 14.sp, 600), color = cs.onSurface,
                     maxLines = 1, overflow = TextOverflow.Ellipsis)
             }
-            if (live && !featured) Text(
-                "Playing", Modifier.align(Alignment.TopStart).padding(10.dp).clip(CircleShape).background(cs.primary)
-                    .padding(horizontal = 10.dp, vertical = 3.dp),
-                style = label(11.sp, 600), color = cs.onPrimary,
-            )
+            if (!featured) {
+                val action = stringResource(if (live) R.string.library_resume else R.string.library_play)
+                Box(Modifier.align(Alignment.TopEnd).padding(6.dp)) {
+                    RoundButton(R.drawable.sym_play_arrow, "$action $label", onPlay, size = 48.dp, active = true)
+                }
+            }
         }
     }
 }
@@ -326,13 +335,13 @@ private fun AddGameSheet(deps: LibraryDeps, existing: Set<String>, onDone: () ->
     val cs = MaterialTheme.colorScheme
     val view = LocalView.current
     var all by remember { mutableStateOf(emptyList<AppRef>()) }
-    var query by remember { mutableStateOf("") }
+    var query by rememberSaveable { mutableStateOf("") }
     var loading by remember { mutableStateOf(true) }
     LaunchedEffect(Unit) {
         all = withContext(Dispatchers.IO) { deps.apps().launchableApps().filter { it.packageName !in existing } }
         loading = false
     }
-    val matches = all.filter { query.isBlank() || it.label.contains(query, true) }
+    val matches = all.filter { matchesGame(query, it.label, it.packageName) }
     ModalBottomSheet(onDismissRequest = onDone, containerColor = cs.surfaceContainerLow) {
         Column(Modifier.padding(horizontal = 16.dp).padding(bottom = 24.dp), verticalArrangement = Arrangement.spacedBy(8.dp)) {
             Row(

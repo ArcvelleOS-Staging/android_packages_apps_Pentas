@@ -103,7 +103,7 @@ fun PentasMain() {
     val tabState = rememberSaveableStateHolder()
     val navigationScope = rememberCoroutineScope()
     val hapticView = LocalView.current
-    var cachedGames by remember { mutableStateOf(emptyList<String>()) }
+    var cachedGames by remember { mutableStateOf(emptyMap<String, String>()) }
     val app = LocalContext.current.applicationContext
     var rev by remember { mutableStateOf(0) }
     LifecycleEventEffect(Lifecycle.Event.ON_RESUME) { rev++ }
