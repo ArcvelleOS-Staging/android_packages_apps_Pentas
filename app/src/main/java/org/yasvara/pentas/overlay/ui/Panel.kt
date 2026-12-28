@@ -45,7 +45,10 @@ import androidx.compose.ui.platform.LocalDensity
 import androidx.compose.ui.platform.LocalView
 import androidx.compose.ui.platform.LocalContext
 import androidx.compose.ui.semantics.Role
+import androidx.compose.ui.semantics.contentDescription
+import androidx.compose.ui.semantics.semantics
 import androidx.compose.ui.text.style.TextOverflow
+import androidx.compose.ui.unit.Dp
 import androidx.compose.ui.unit.dp
 import androidx.compose.ui.unit.sp
 import androidx.core.graphics.drawable.toBitmap
@@ -64,16 +67,16 @@ import org.yasvara.pentas.ui.kit.segmentShape
 
 val PanelWidth = 320.dp
 
-/** The 320 dp panel: one page at a time, swapped in place. */
+/** The game panel: one page at a time, swapped in place. */
 @Composable
-fun Panel(mode: Int, onClose: () -> Unit) {
+fun Panel(mode: Int, onClose: () -> Unit, width: Dp, height: Dp) {
     val o = LocalOverlay.current
     val page by o.state.page
     Column(
-        Modifier.width(PanelWidth).fillMaxHeight().clip(RoundedCornerShape(28.dp))
+        Modifier.width(width).fillMaxHeight().clip(RoundedCornerShape(28.dp))
             .background(MaterialTheme.colorScheme.surface.copy(alpha = 0.96f)),
     ) {
-        if (mode == SidebarMode.MODE_GAME) GameTabs(onClose)
+        if (mode == SidebarMode.MODE_GAME) GameTabs(onClose, width, height < 340.dp)
         AnimatedContent(
             page,
             modifier = Modifier.weight(1f).fillMaxWidth(),
@@ -102,23 +105,18 @@ fun Panel(mode: Int, onClose: () -> Unit) {
 
 /** The common game actions stay one tap away from both the quick panel and tuner. */
 @Composable
-private fun GameTabs(onClose: () -> Unit) {
+private fun GameTabs(onClose: () -> Unit, width: Dp, compact: Boolean) {
     val o = LocalOverlay.current
     val page by o.state.page
     val tunerTab by o.state.tunerTab
     val cs = MaterialTheme.colorScheme
     val view = LocalView.current
-    val ctx = LocalContext.current
-    val gameIcon = remember(o.pkg) {
-        o.pkg?.let { pkg -> runCatching {
-            ctx.packageManager.getApplicationIcon(pkg).toBitmap(72, 72).asImageBitmap()
-        }.getOrNull() }
+    val close = {
+        view.performHapticFeedback(HapticFeedbackConstants.CONTEXT_CLICK)
+        onClose()
     }
-    val game = remember(o.pkg) {
-        o.pkg?.let { pkg -> runCatching {
-            ctx.packageManager.getApplicationLabel(ctx.packageManager.getApplicationInfo(pkg, 0)).toString()
-        }.getOrDefault(pkg) }.orEmpty()
-    }
+    val fontScale = LocalDensity.current.fontScale
+    val tabWidth = (width - if (compact) 72.dp else 28.dp) / 3
     val selected = when {
         page == Page.HOME -> 0
         page == Page.TUNER && tunerTab == TunerTab.SOUND -> 2
@@ -130,25 +128,38 @@ private fun GameTabs(onClose: () -> Unit) {
         Triple("Tune", R.drawable.sym_tune, { o.state.tuner(o.state.lastTuneTab.value) }),
         Triple("Sound", R.drawable.sym_graphic_eq, { o.state.tuner(TunerTab.SOUND) }),
     )
-    Row(
-        Modifier.fillMaxWidth().padding(start = 14.dp, end = 14.dp, top = 8.dp),
-        verticalAlignment = Alignment.CenterVertically, horizontalArrangement = Arrangement.spacedBy(8.dp),
-    ) {
-        Text("PENTAS", style = label(11.sp, 700), color = cs.primary)
-        gameIcon?.let {
-            Image(it, null, Modifier.width(26.dp).height(26.dp).clip(RoundedCornerShape(8.dp)))
+    if (!compact) {
+        val ctx = LocalContext.current
+        val gameIcon = remember(o.pkg) {
+            o.pkg?.let { pkg -> runCatching {
+                ctx.packageManager.getApplicationIcon(pkg).toBitmap(72, 72).asImageBitmap()
+            }.getOrNull() }
         }
-        Text(game, style = label(12.sp, 550), color = cs.onSurfaceVariant,
-            maxLines = 1, overflow = TextOverflow.Ellipsis, modifier = Modifier.weight(1f))
-        RoundButton(R.drawable.sym_close, "Close game panel", {
-            view.performHapticFeedback(HapticFeedbackConstants.CONTEXT_CLICK)
-            onClose()
-        }, size = 40.dp)
+        val game = remember(o.pkg) {
+            o.pkg?.let { pkg -> runCatching {
+                ctx.packageManager.getApplicationLabel(ctx.packageManager.getApplicationInfo(pkg, 0)).toString()
+            }.getOrDefault(pkg) }.orEmpty()
+        }
+        Row(
+            Modifier.fillMaxWidth().padding(start = 14.dp, end = 14.dp, top = 8.dp),
+            verticalAlignment = Alignment.CenterVertically, horizontalArrangement = Arrangement.spacedBy(8.dp),
+        ) {
+            if (width >= 268.dp && fontScale <= 1.3f) {
+                Text("PENTAS", style = label(11.sp, 700), color = cs.primary)
+            }
+            gameIcon?.let {
+                Image(it, null, Modifier.width(26.dp).height(26.dp).clip(RoundedCornerShape(8.dp)))
+            }
+            Text(game, style = label(12.sp, 550), color = cs.onSurfaceVariant,
+                maxLines = 1, overflow = TextOverflow.Ellipsis, modifier = Modifier.weight(1f))
+            RoundButton(R.drawable.sym_close, "Close game panel", close, size = 40.dp)
+        }
     }
     Row(
         Modifier.fillMaxWidth().selectableGroup().padding(start = 10.dp, end = 10.dp, top = 6.dp),
         horizontalArrangement = Arrangement.spacedBy(4.dp),
     ) {
+        val iconsOnly = tabWidth < 52.dp * fontScale
         tabs.forEachIndexed { index, (title, icon, action) ->
             val active = index == selected
             val interaction = remember { MutableInteractionSource() }
@@ -162,6 +173,7 @@ private fun GameTabs(onClose: () -> Unit) {
             Row(
                 Modifier.weight(1f).height(48.dp).graphicsLayer { scaleX = scale; scaleY = scale }
                     .clip(segmentShape(index, tabs.size, active, 24.dp)).background(background)
+                    .semantics { if (iconsOnly) contentDescription = title }
                     .selectable(selected = active, role = Role.Tab,
                         interactionSource = interaction, indication = null) {
                         if (!active) {
@@ -172,11 +184,16 @@ private fun GameTabs(onClose: () -> Unit) {
                 verticalAlignment = Alignment.CenterVertically,
                 horizontalArrangement = Arrangement.spacedBy(5.dp, Alignment.CenterHorizontally),
             ) {
-                if (LocalDensity.current.fontScale <= 1.3f) Glyph(icon, foreground, 17.dp)
-                Text(title, style = label(12.sp, if (active) 650 else 500),
-                    color = foreground, maxLines = 1, overflow = TextOverflow.Ellipsis)
+                if (iconsOnly || tabWidth >= 52.dp * fontScale + 22.dp) {
+                    Glyph(icon, foreground, 17.dp)
+                }
+                if (!iconsOnly) {
+                    Text(title, style = label(12.sp, if (active) 650 else 500),
+                        color = foreground, maxLines = 1, overflow = TextOverflow.Ellipsis)
+                }
             }
         }
+        if (compact) RoundButton(R.drawable.sym_close, "Close game panel", close, size = 40.dp)
     }
 }
 

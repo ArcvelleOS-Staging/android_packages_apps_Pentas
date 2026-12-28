@@ -25,6 +25,10 @@ import androidx.compose.foundation.gestures.detectDragGestures
 import androidx.compose.foundation.gestures.detectTapGestures
 import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Box
+import androidx.compose.foundation.layout.BoxWithConstraints
+import androidx.compose.foundation.layout.WindowInsets
+import androidx.compose.foundation.layout.safeDrawing
+import androidx.compose.foundation.layout.windowInsetsPadding
 import androidx.compose.foundation.layout.Row
 import androidx.compose.foundation.layout.fillMaxSize
 import androidx.compose.foundation.layout.height
@@ -44,7 +48,6 @@ import androidx.compose.ui.draw.clip
 import androidx.compose.ui.graphics.graphicsLayer
 import androidx.compose.ui.input.pointer.pointerInput
 import androidx.compose.ui.platform.ComposeView
-import androidx.compose.ui.platform.LocalConfiguration
 import androidx.compose.ui.platform.LocalView
 import androidx.compose.ui.semantics.Role
 import androidx.compose.ui.semantics.contentDescription
@@ -58,6 +61,8 @@ import kotlinx.coroutines.cancel
 import kotlinx.coroutines.launch
 import org.yasvara.pentas.overlay.capture.GameScreenshotUtil
 import org.yasvara.pentas.overlay.ui.Panel
+import org.yasvara.pentas.overlay.ui.PanelWidth
+import org.yasvara.pentas.overlay.ui.RailWidth
 import org.yasvara.pentas.overlay.ui.Rail
 import org.yasvara.pentas.session.SidebarMode
 import javax.inject.Inject
@@ -295,19 +300,28 @@ class Sidebar @Inject constructor(
                 main.post { removePanel() }
             } else slide.animateTo(0f, spring(dampingRatio = 0.8f, stiffness = 380f))
         }
-        val height = (LocalConfiguration.current.screenHeightDp - 16).coerceAtMost(388).dp
-        Box(Modifier.fillMaxSize().pointerInput(Unit) { detectTapGestures { close() } }) {
+        BoxWithConstraints(
+            Modifier.fillMaxSize().pointerInput(Unit) { detectTapGestures { close() } }
+                .windowInsetsPadding(WindowInsets.safeDrawing),
+        ) {
+            val height = (maxHeight - 16.dp).coerceIn(0.dp, 388.dp)
+            val gap = 6.dp
+            val edge = 8.dp
+            // Reserve the rail before measuring either side of the row.
+            val width = (maxWidth - edge * 2 - gap - RailWidth).coerceIn(0.dp, PanelWidth)
             Row(
                 Modifier.align(if (left) Alignment.CenterStart else Alignment.CenterEnd)
-                    .padding(horizontal = 8.dp).height(height)
+                    .padding(horizontal = edge).height(height)
                     .graphicsLayer {
                         translationX = slide.value * 120.dp.toPx() * if (left) -1 else 1
                         alpha = 1f - slide.value
                     }
                     .pointerInput(Unit) { detectTapGestures { } },
-                horizontalArrangement = Arrangement.spacedBy(6.dp),
+                horizontalArrangement = Arrangement.spacedBy(gap),
             ) {
-                if (left) { Rail(::close); Panel(mode, ::close) } else { Panel(mode, ::close); Rail(::close) }
+                if (left) Rail(height, ::close)
+                Panel(mode, ::close, width, height)
+                if (!left) Rail(height, ::close)
             }
         }
     }

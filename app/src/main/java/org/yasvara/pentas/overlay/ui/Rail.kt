@@ -37,11 +37,13 @@ import androidx.compose.ui.Modifier
 import androidx.compose.ui.draw.clip
 import androidx.compose.ui.graphics.asImageBitmap
 import androidx.compose.ui.platform.LocalContext
+import androidx.compose.ui.platform.LocalDensity
 import androidx.compose.ui.platform.LocalView
 import androidx.compose.ui.semantics.Role
 import androidx.compose.ui.semantics.contentDescription
 import androidx.compose.ui.semantics.semantics
 import androidx.compose.ui.semantics.stateDescription
+import androidx.compose.ui.unit.Dp
 import androidx.compose.ui.unit.dp
 import androidx.compose.ui.unit.sp
 import androidx.core.graphics.drawable.toBitmap
@@ -55,6 +57,8 @@ import org.yasvara.pentas.ui.kit.RoundButton
 import org.yasvara.pentas.ui.kit.label
 import org.yasvara.pentas.ui.kit.num
 
+internal val RailWidth = 52.dp
+
 /** mm:ss, or h:mm:ss past an hour. */
 internal fun clock(ms: Long): String {
     val s = (ms / 1000).coerceAtLeast(0)
@@ -64,7 +68,7 @@ internal fun clock(ms: Long): String {
 /** The 52 dp rail beside the panel: session time, ping, record, window, app shortcuts. */
 @OptIn(ExperimentalFoundationApi::class)
 @Composable
-fun Rail(close: () -> Unit) {
+fun Rail(height: Dp, close: () -> Unit) {
     val o = LocalOverlay.current
     val cs = MaterialTheme.colorScheme
     val view = LocalView.current
@@ -72,13 +76,22 @@ fun Rail(close: () -> Unit) {
     LaunchedEffect(Unit) { while (true) { now = android.os.SystemClock.elapsedRealtime(); delay(1000) } }
     val recording by o.state.recording
     val since by o.state.recordingSinceMs
+    // Scroll the whole rail if the fixed actions would crowd out pinned apps.
+    val scrollAll = height < 304.dp || LocalDensity.current.fontScale > 1.3f
+    val scroll = rememberScrollState()
     Column(
-        Modifier.width(52.dp).fillMaxHeight().clip(RoundedCornerShape(26.dp))
-            .background(cs.surface.copy(alpha = 0.96f)).padding(vertical = 10.dp),
+        Modifier.width(RailWidth).fillMaxHeight().clip(RoundedCornerShape(26.dp))
+            .background(cs.surface.copy(alpha = 0.96f))
+            .then(if (scrollAll) Modifier.verticalScroll(scroll) else Modifier)
+            .padding(vertical = 10.dp),
         horizontalAlignment = Alignment.CenterHorizontally,
         verticalArrangement = Arrangement.spacedBy(6.dp),
     ) {
-        Text(clock(now - o.session.startElapsedMs), style = num(12.sp, 560), color = cs.onSurface)
+        val elapsed = clock(now - o.session.startElapsedMs)
+        Text(
+            elapsed, style = num(if (elapsed.length > 5) 10.sp else 12.sp, 560),
+            color = cs.onSurface, textAlign = androidx.compose.ui.text.style.TextAlign.Center,
+        )
         Ping()
         Box(Modifier.width(22.dp).height(1.dp).background(cs.outlineVariant))
         Box(
@@ -107,7 +120,10 @@ fun Rail(close: () -> Unit) {
             view.performHapticFeedback(HapticFeedbackConstants.CONTEXT_CLICK)
             o.state.appsPin.value = false; o.state.open(Page.APPS)
         }, size = 40.dp)
-        ShortcutColumn(Modifier.weight(1f), close)
+        ShortcutColumn(
+            if (scrollAll) Modifier else Modifier.weight(1f).verticalScroll(rememberScrollState()),
+            close,
+        )
         RoundButton(R.drawable.sym_add, "Add shortcut", {
             view.performHapticFeedback(HapticFeedbackConstants.CONTEXT_CLICK)
             o.state.appsPin.value = true; o.state.open(Page.APPS)
@@ -159,7 +175,7 @@ private fun ShortcutColumn(modifier: Modifier, close: () -> Unit) {
     var rev by remember { mutableLongStateOf(0) }
     LaunchedEffect(rev, page, mode, o.pkg) { apps = o.shortcuts.load(mode, o.pkg, SHORTCUTS) }
     val pinned = o.shortcuts.pinned(mode)
-    Column(modifier.verticalScroll(rememberScrollState()), verticalArrangement = Arrangement.spacedBy(6.dp)) {
+    Column(modifier, verticalArrangement = Arrangement.spacedBy(6.dp)) {
         apps.forEach { app ->
             val bmp = remember(app.packageName) { app.icon?.toBitmap(96, 96)?.asImageBitmap() }
             Box(

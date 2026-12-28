@@ -99,9 +99,11 @@ import org.yasvara.pentas.ui.kit.segmentShape
 fun Home(mode: Int) {
     val o = LocalOverlay.current
     val listOpen by o.state.profileList
-    Box(Modifier.fillMaxSize()) {
+    BoxWithConstraints(Modifier.fillMaxSize()) {
+        val game = mode == SidebarMode.MODE_GAME
+        val showClock = maxWidth >= (if (game) 268.dp else 308.dp) && LocalDensity.current.fontScale <= 1.3f
         Column(Modifier.fillMaxSize().padding(10.dp), verticalArrangement = Arrangement.spacedBy(Kit.Gap)) {
-            Header(mode == SidebarMode.MODE_GAME)
+            Header(game, showClock)
             if (mode == SidebarMode.MODE_GAME) GameQuickPages(Modifier.weight(1f))
             else Column(Modifier.weight(1f).verticalScroll(rememberScrollState())) { Controls() }
         }
@@ -135,13 +137,14 @@ private fun GameQuickPages(modifier: Modifier) {
     BoxWithConstraints(modifier) {
         // Keep the pager budget in sync with the two controls and the page selector.
         val scale = LocalDensity.current.fontScale
-        val toolHeight = (28f + 14f * scale).dp.coerceAtLeast(48.dp)
+        val columns = if (maxWidth < 264.dp || scale > 1.3f) 2 else 3
+        val toolHeight = (30f + 15f * scale).dp.coerceAtLeast(48.dp)
         val controlsHeight = QuickBrightnessHeight + Kit.Gap + QuickToggleHeight
         val tabHeight = 40.dp
         val dotsHeight = 28.dp
         fun firstPageCapacity(height: Dp) = when {
-            height >= controlsHeight + Kit.Gap + toolHeight * 2 + 4.dp -> 6
-            height >= controlsHeight + Kit.Gap + toolHeight -> 3
+            height >= controlsHeight + Kit.Gap + toolHeight * 2 + 4.dp -> columns * 2
+            height >= controlsHeight + Kit.Gap + toolHeight -> columns
             else -> 0
         }
         val available = maxHeight - tabHeight - Kit.Gap
@@ -149,7 +152,7 @@ private fun GameQuickPages(modifier: Modifier) {
         val pageHeight = (available - if (needsMorePages) dotsHeight + Kit.Gap else 0.dp).coerceAtLeast(0.dp)
         val firstTools = tools.take(firstPageCapacity(pageHeight))
         val rows = ((pageHeight.value + 4f) / (toolHeight.value + 4f)).toInt().coerceIn(1, 3)
-        val toolPages = tools.drop(firstTools.size).chunked(rows * 3)
+        val toolPages = tools.drop(firstTools.size).chunked(rows * columns)
         val pageCount = 2 + toolPages.size
         val pager = rememberPagerState(pageCount = { pageCount })
         val selectedTab = if (pager.currentPage == 0) 0 else 1
@@ -166,9 +169,9 @@ private fun GameQuickPages(modifier: Modifier) {
                         Modifier.weight(1f).fillMaxHeight().clip(CircleShape)
                             .background(if (selected) MaterialTheme.colorScheme.secondaryContainer else androidx.compose.ui.graphics.Color.Transparent)
                             .selectable(selected = selected, role = Role.Tab) {
-                                if (!selected) {
+                                if (pager.currentPage != index) {
                                     view.performHapticFeedback(HapticFeedbackConstants.SEGMENT_TICK)
-                                    scope.launch { pager.animateScrollToPage(if (index == 0) 0 else 1) }
+                                    scope.launch { pager.animateScrollToPage(index) }
                                 }
                             }
                             .semantics { stateDescription = if (selected) "Selected" else "Not selected" },
@@ -208,8 +211,8 @@ private fun GameQuickPages(modifier: Modifier) {
                             }
                         }
                     }
-                    1 -> GameControlsPage(firstTools, showControls = true, scroll = pageHeight < controlsHeight, toolHeight = toolHeight)
-                    else -> GameControlsPage(toolPages.getOrNull(page - 2).orEmpty(), showControls = false, scroll = pageHeight < toolHeight, toolHeight = toolHeight)
+                    1 -> GameControlsPage(firstTools, showControls = true, scroll = pageHeight < controlsHeight, toolHeight = toolHeight, columns = columns)
+                    else -> GameControlsPage(toolPages.getOrNull(page - 2).orEmpty(), showControls = false, scroll = pageHeight < toolHeight, toolHeight = toolHeight, columns = columns)
                 }
             }
 
@@ -250,7 +253,7 @@ private fun GameQuickPages(modifier: Modifier) {
 
 @OptIn(ExperimentalFoundationApi::class)
 @Composable
-private fun GameControlsPage(tools: List<TileAction>, showControls: Boolean, scroll: Boolean, toolHeight: Dp) {
+private fun GameControlsPage(tools: List<TileAction>, showControls: Boolean, scroll: Boolean, toolHeight: Dp, columns: Int) {
     val o = LocalOverlay.current
     val cs = MaterialTheme.colorScheme
     val view = LocalView.current
@@ -262,7 +265,7 @@ private fun GameControlsPage(tools: List<TileAction>, showControls: Boolean, scr
         }
         if (tools.isNotEmpty()) {
             Column(verticalArrangement = Arrangement.spacedBy(4.dp)) {
-                tools.chunked(3).forEach { rowTools ->
+                tools.chunked(columns).forEach { rowTools ->
                     Row(Modifier.fillMaxWidth(), horizontalArrangement = Arrangement.spacedBy(4.dp)) {
                         rowTools.forEach { t ->
                             val on by t.observeEnabled()
@@ -290,7 +293,7 @@ private fun GameControlsPage(tools: List<TileAction>, showControls: Boolean, scr
                                             t.toggle()
                                         },
                                     ).semantics(mergeDescendants = true) {
-                                        if (!action) stateDescription = if (on) "On" else "Off"
+                                        if (!action) stateDescription = if (active) "On" else "Off"
                                     },
                                 horizontalAlignment = Alignment.CenterHorizontally,
                                 verticalArrangement = Arrangement.Center,
@@ -298,12 +301,12 @@ private fun GameControlsPage(tools: List<TileAction>, showControls: Boolean, scr
                                 TileIcon(t, if (active) cs.onSecondaryContainer else cs.onSurface)
                                 Text(
                                     if (widgets && count > 0) "${t.label} · $count" else t.label,
-                                    style = label(9.5.sp), maxLines = 1, overflow = TextOverflow.Ellipsis,
+                                    style = label(11.sp, 550), maxLines = 1, overflow = TextOverflow.Ellipsis,
                                     color = if (active) cs.onSecondaryContainer else cs.onSurfaceVariant,
                                 )
                             }
                         }
-                        repeat(3 - rowTools.size) { Spacer(Modifier.weight(1f)) }
+                        repeat(columns - rowTools.size) { Spacer(Modifier.weight(1f)) }
                     }
                 }
             }
@@ -324,7 +327,7 @@ fun rememberClock(): String {
 /** Battery chip: tap toggles bypass charging where the kernel has it, long-press opens Battery. */
 @OptIn(ExperimentalFoundationApi::class)
 @Composable
-private fun Header(game: Boolean) {
+private fun Header(game: Boolean, showClock: Boolean) {
     val o = LocalOverlay.current
     val cs = MaterialTheme.colorScheme
     val ctx = LocalContext.current
@@ -338,7 +341,7 @@ private fun Header(game: Boolean) {
         verticalAlignment = Alignment.CenterVertically,
         horizontalArrangement = Arrangement.spacedBy(6.dp),
     ) {
-        Text(rememberClock(), style = num(13.sp, 560), color = cs.onSurface, modifier = Modifier.padding(start = 4.dp))
+        if (showClock) Text(rememberClock(), style = num(13.sp, 560), color = cs.onSurface, modifier = Modifier.padding(start = 4.dp))
         Row(
             Modifier.weight(1f).heightIn(min = 48.dp).clip(RoundedCornerShape(16.dp))
                 .background(if (bypass) cs.primaryContainer else cs.surfaceContainerHigh)
@@ -372,7 +375,7 @@ private fun Header(game: Boolean) {
                     (if (s.batteryCharging) "+" else "−") + "%.1f W".format(s.batteryPowerW)
                 Text(
                     power + " · %.0f°".format(s.batteryTempC),
-                    style = label(11.sp),
+                    style = label(11.sp), maxLines = 1, overflow = TextOverflow.Ellipsis,
                     color = if (s.batteryTempC >= 42f) cs.error else ink.copy(alpha = 0.85f),
                 )
             }
@@ -546,7 +549,7 @@ private fun Tools() {
                                 )
                                 t.toggle()
                             }).semantics(mergeDescendants = true) {
-                                if (t !is FixedActionTile) stateDescription = if (on) "On" else "Off"
+                                if (t !is FixedActionTile) stateDescription = if (active) "On" else "Off"
                             },
                         horizontalAlignment = Alignment.CenterHorizontally, verticalArrangement = Arrangement.Center,
                     ) {
