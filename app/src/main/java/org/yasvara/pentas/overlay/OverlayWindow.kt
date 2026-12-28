@@ -28,6 +28,7 @@ import androidx.savedstate.SavedStateRegistryController
 import androidx.savedstate.SavedStateRegistryOwner
 import androidx.savedstate.setViewTreeSavedStateRegistryOwner
 import org.yasvara.pentas.ui.theme.sansTypography
+import org.yasvara.pentas.ui.theme.withPentasContrast
 
 /** Lifecycle for Compose content attached straight to WindowManager (no Activity). */
 private class WindowOwner : LifecycleOwner, SavedStateRegistryOwner, OnBackPressedDispatcherOwner {
@@ -55,7 +56,7 @@ fun overlayView(context: Context, content: @Composable () -> Unit): ComposeView 
         setContent {
             CompositionLocalProvider(LocalOnBackPressedDispatcherOwner provides owner) {
                 MaterialExpressiveTheme(
-                    colorScheme = dynamicDarkColorScheme(context),
+                    colorScheme = dynamicDarkColorScheme(context).withPentasContrast(),
                     motionScheme = MotionScheme.expressive(),
                     typography = sansTypography(),
                     content = content,

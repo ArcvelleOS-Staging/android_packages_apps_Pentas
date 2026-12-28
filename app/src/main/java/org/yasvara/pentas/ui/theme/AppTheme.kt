@@ -5,6 +5,7 @@
 package org.yasvara.pentas.ui.theme
 
 import androidx.compose.foundation.isSystemInDarkTheme
+import androidx.compose.material3.ColorScheme
 import androidx.compose.material3.ExperimentalMaterial3ExpressiveApi
 import androidx.compose.material3.MaterialExpressiveTheme
 import androidx.compose.material3.MotionScheme
@@ -13,17 +14,18 @@ import androidx.compose.material3.dynamicDarkColorScheme
 import androidx.compose.material3.dynamicLightColorScheme
 import androidx.compose.runtime.Composable
 import androidx.compose.ui.graphics.Color
+import androidx.compose.ui.graphics.compositeOver
 import androidx.compose.ui.platform.LocalContext
 import androidx.compose.ui.text.TextStyle
 import org.yasvara.pentas.ui.kit.Kit
 
-/** Every Pentas screen: system light/dark, Monet colour, pure black in dark, Google Sans Flex. */
+/** Every Pentas screen: system light/dark, Monet colour, system black theme, Google Sans Flex. */
 @OptIn(ExperimentalMaterial3ExpressiveApi::class)
 @Composable
 fun PentasTheme(content: @Composable () -> Unit) {
     val ctx = LocalContext.current
     val scheme = if (isSystemInDarkTheme()) {
-        dynamicDarkColorScheme(ctx).copy(background = Color.Black, surface = Color.Black)
+        dynamicDarkColorScheme(ctx).withPentasContrast()
     } else dynamicLightColorScheme(ctx)
     MaterialExpressiveTheme(scheme, MotionScheme.expressive(), typography = sansTypography(), content = content)
 }
@@ -37,5 +39,18 @@ fun sansTypography(): Typography = Typography().run {
         titleLarge.sans(), titleMedium.sans(), titleSmall.sans(),
         bodyLarge.sans(), bodyMedium.sans(), bodySmall.sans(),
         labelLarge.sans(), labelMedium.sans(), labelSmall.sans(),
+    )
+}
+
+// Some black overlays assign the same color to cards and the page.
+internal fun ColorScheme.withPentasContrast(): ColorScheme {
+    if (surface != Color.Black || surfaceContainer != surface) return this
+    fun layer(alpha: Float) = onSurface.copy(alpha = alpha).compositeOver(surface)
+    return copy(
+        surfaceContainerLowest = layer(.045f),
+        surfaceContainerLow = layer(.08f),
+        surfaceContainer = layer(.12f),
+        surfaceContainerHigh = layer(.16f),
+        surfaceContainerHighest = layer(.20f),
     )
 }
